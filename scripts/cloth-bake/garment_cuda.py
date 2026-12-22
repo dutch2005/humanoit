@@ -72,7 +72,7 @@ class DeviceNetwork:
 
 class CudaSolver(Solver):
     def __init__(self, *args):
-        if not torch.cuda.is_available() or torch.get_float32_matmul_precision() != 'highest':
+        if not torch.cuda.is_available() or getattr(torch.version, 'hip', None) or torch.get_float32_matmul_precision() != 'highest':
             raise RuntimeError('Requires CUDA PyTorch with IEEE FP32 matmul')
         super().__init__(*args)
         self.stream = wp.stream_to_torch()

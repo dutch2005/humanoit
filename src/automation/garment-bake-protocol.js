@@ -7,7 +7,7 @@ const report=z.strictObject({
   id,version,job:job.optional(),
   status:z.enum(['idle','baking','baked','stale','cancelled','error']),
   progress:z.int().min(0).max(100),applied:z.boolean(),
-  backend:z.enum(['cpu','cuda','metal']).optional(),movementMm:z.number().nonnegative().optional(),
+  backend:z.enum(['cpu','cuda','metal','rocm']).optional(),movementMm:z.number().nonnegative().optional(),
   message:z.string().max(180).optional()
 })
 

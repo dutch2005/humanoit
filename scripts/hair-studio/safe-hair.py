@@ -86,15 +86,28 @@ def prepare_image(work):
     return source
 
 
-def device_for(torch, cpu):
-    if not cpu:
-        if torch.cuda.is_available():
-            return 'cuda'
-        # Intel Mac PyTorch can advertise Metal under Rosetta but its
-        # autocast context rejects MPS even when mixed precision is off.
-        if torch.backends.mps.is_available() and platform.machine() == 'arm64':
-            return 'mps'
-    return 'cpu'
+def device_for(torch, cpu, requested=''):
+    if cpu:
+        return 'cpu'
+    device = 'cpu'
+    if torch.cuda.is_available():
+        device = 'cuda'
+    # Intel Mac PyTorch can advertise Metal under Rosetta but its
+    # autocast context rejects MPS even when mixed precision is off.
+    elif torch.backends.mps.is_available() and platform.machine() == 'arm64':
+        device = 'mps'
+    # Never run another vendor's GPU in place of the requested one.
+    requested = requested.strip().lower()
+    if requested in ('metal', 'cuda', 'rocm', 'cpu') and requested != backend_of(torch, device):
+        return 'cpu'
+    return device
+
+
+def backend_of(torch, device):
+    """ROCm builds of PyTorch also use the cuda device name."""
+    if device == 'cuda' and getattr(torch.version, 'hip', None):
+        return 'rocm'
+    return 'metal' if device == 'mps' else device
 
 
 def local_backbone(name):
@@ -200,9 +213,9 @@ def probe(assets, device):
     result = reconstruct(model, torch.full((3, 512, 512), 0.5), camera, 1, 1., 0., 0)
     if not result['pts'].numel() or not result['pts'].isfinite().all():
         reject('The SAFE-Hair test produced invalid strands.')
-    label = {'cuda': 'NVIDIA CUDA', 'mps': 'Apple Metal', 'cpu': 'CPU'}[device]
-    report('ready', 'SAFE-Hair is ready on ' + label + '.',
-           backend='metal' if device == 'mps' else device)
+    backend = backend_of(torch, device)
+    label = {'cuda': 'NVIDIA CUDA', 'rocm': 'AMD ROCm', 'metal': 'Apple Metal', 'cpu': 'CPU'}[backend]
+    report('ready', 'SAFE-Hair is ready on ' + label + '.', backend=backend)
 
 
 def estimate_pigment(points, frame, hair, visible, project):
@@ -467,6 +480,9 @@ def solve(source, assets, device, pigment=False):
     params = cfg.infer
     prediction = reconstruct(model, photo, camera.to(device), int(params.steps),
                              float(params.cfg_scale), float(params.tau_occ), 0)
+    if backend_of(torch, device) == 'rocm' and not prediction['pts'].isfinite().all():
+        # A GPU fault, not a bad portrait. Companion repeats the job on the CPU.
+        raise RuntimeError('The AMD GPU returned invalid strands.')
     if not prediction['pts'].numel() or not prediction['pts'].isfinite().all():
         reject('No usable strands found. Try a portrait with the full hairstyle visible.')
     ids = prediction['fol_idx'].cpu().numpy()
@@ -502,7 +518,10 @@ def solve(source, assets, device, pigment=False):
     with register_optimizer_step_post_hook(progress):
         points, info = refine.refine(strands.numpy(), target, head, torso, float(xyz[wild.CHIN, 1]),
                                      iters=500, seed=0)
-    if np.abs(points[:, 0] - strands[:, 0].numpy()).max() > .0001:
+    moved = np.abs(points[:, 0] - strands[:, 0].numpy()).max() > .0001
+    if backend_of(torch, device) == 'rocm' and (moved or not np.isfinite(points).all() or np.abs(points).max() > 5000):
+        raise RuntimeError('The AMD GPU returned invalid fitted strands.')
+    if moved:
         reject('SAFE-Hair lost the original strand roots during fitting.')
     appearance = estimate_hair_colors(torch.from_numpy(points), photo, camera, head.surface_samples(),
                                       hair_mask=torch.from_numpy(mask))
@@ -571,7 +590,10 @@ def main():
     cv2.setNumThreads(1)
     torch.manual_seed(0)
     np.random.seed(0)
-    device = device_for(torch, options.cpu)
+    if getattr(torch.version, 'hip', None) and not options.cpu:
+        # Companion repeats the job with --cpu if the GPU fails after this line.
+        print('SAFE-Hair is trying ROCm', file=sys.stderr, flush=True)
+    device = device_for(torch, options.cpu, os.environ.get('HUMANOIT_BACKEND', ''))
     assets = home / 'assets'
     if options.probe:
         return probe(assets, device)

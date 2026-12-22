@@ -70,6 +70,28 @@ test('Windows cloth setup pins both sources and tests the exact companion comman
   assert.equal(calls.filter(({args}) => args.includes('--probe')).length, 2)
 })
 
+test('Windows cloth setup adds ROCm only for a detected AMD GPU and keeps the CPU when it fails', async t => {
+  t.mock.method(console, 'warn', () => {})
+  t.mock.method(console, 'log', () => {})
+  const {runtime, calls, run} = await setupFixture(t)
+  const amd = gpu => (program, args, options) => args.some(arg => arg.endsWith('amd_gpu.py')) ? gpu : run(program, args, options)
+  const torch = () => calls.filter(({args}) => args.some(arg => arg.startsWith('torch')))
+  for (const [requested, gpu] of [['auto', ''], ['rocm', ''], ['cpu', 'gfx1031'], ['cuda', 'gfx1031']]) {
+    installCloth(runtime, amd(gpu), requested)
+    assert.equal(torch().length, 0, requested)
+  }
+  calls.length = 0
+  installCloth(runtime, amd('gfx1031'), 'auto')
+  assert.ok(torch()[0].args.includes('torch[device-gfx1031]==2.15.0+rocm10.2.0'))
+  const probes = calls.filter(({args}) => args.includes('--probe')).map(({args}) => args.slice(-3))
+  assert.ok(probes.some(args => args.includes('rocm')) && probes.some(args => args.includes('--rocm-optimizer')))
+  assert.doesNotThrow(() => installCloth(runtime, (program, args, options) => {
+    if (args.includes('rocm') && args.includes('--probe')) throw new Error('HIP crashed')
+    return amd('gfx1031')(program, args, options)
+  }, 'auto'))
+  assert.match(console.warn.mock.calls.at(-1).arguments[0], /uses the CPU.*HIP crashed/)
+})
+
 test('Windows cloth setup preserves an existing unrecognized source checkout', async t => {
   const {runtime, root, calls, run} = await setupFixture(t)
   mkdirSync(join(root, 'source'))

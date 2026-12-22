@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto'
 import {statSync} from 'node:fs'
 import {spawn} from 'node:child_process'
 import {bakeCommand,nativeCapabilities} from '../companion/native.mjs'
+import {graphEnabled} from './compute-backend.mjs'
 
 const limit=64*1024*1024
 const local=/^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/i
@@ -10,6 +11,7 @@ const fail=(status,message)=>Object.assign(Error(message),{status})
 const garment=new URL('../scripts/cloth-bake/garment.py',import.meta.url)
 const portable=new URL('../scripts/cloth-bake/garment_portable.py',import.meta.url)
 const cuda=new URL('../scripts/cloth-bake/garment_cuda.py',import.meta.url)
+const rocm=new URL('../scripts/cloth-bake/rocm_optimizer.py',import.meta.url)
 
 export function runBake(input,signal,device,write,optimizer){
   return new Promise((accept,reject)=>{
@@ -29,7 +31,11 @@ export function runBake(input,signal,device,write,optimizer){
     signal?.addEventListener('abort',cancel,{once:true})
     if(signal?.aborted)cancel()
     child.on('error',()=>{failure=fail(503,'Install the local NeDO solver with the cloth setup tool.')})
-    child.stderr.on('data',chunk=>{log=(log+chunk).slice(-1024)})
+    child.stderr.on('data',chunk=>{
+      log=(log+chunk).slice(-1024)
+      const notice=/^ROCm unavailable.*/m.exec(chunk)
+      if(notice)console.warn(notice[0].slice(0,600))
+    })
     child.stdout.on('data',chunk=>{
       if(device)timer.refresh()
       if((bytes+=chunk.length)>limit)return stop(fail(500,'NeDO returned too much data.'))
@@ -105,7 +111,8 @@ function install(server){
         const device=status.backend
         if(!device)throw fail(503,status.reason)
         const revision=[statSync(garment).mtimeMs,device==='metal'?0:statSync(portable).mtimeMs]
-        if(device==='cuda'&&process.env.HUMANOIT_CUDA_GRAPH==='1')revision.push(statSync(cuda).mtimeMs)
+        if(device==='cuda'&&graphEnabled('cuda'))revision.push(statSync(cuda).mtimeMs)
+        if(device==='rocm')revision.push(statSync(rocm).mtimeMs)
         const key=createHash('sha256').update(device).update(String(revision)).update(data).digest('hex')
         const hit=req.headers['cache-control']!=='no-cache'&&recent.get(key)
         if(hit)return res.end(hit)

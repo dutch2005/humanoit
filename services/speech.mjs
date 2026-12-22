@@ -1,5 +1,5 @@
 import {spawn} from 'node:child_process'
-import {voiceCommand,voiceInstalled} from '../companion/native.mjs'
+import {cpuVoiceCommand,voiceCommand,voiceCrashed,voiceInstalled} from '../companion/native.mjs'
 const local=/^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/i
 const limit=16000*4*600
 
@@ -29,22 +29,30 @@ function install(server){
     }catch{return error(400,'Audio transfer interrupted.')}
     if(size<1280||size%4)return error(400,'Choose a longer recording.')
     if(running)return error(409,'Another voice is baking. Try again when it finishes.')
-    const {program,args,options}=voiceCommand
-    const child=running=spawn(program,args,{...options,timeout:300000})
-    res.once('close',()=>{if(!res.writableEnded)child.kill()})
-    const output=[]
-    child.stdout.on('data',buf=>output.push(buf))
-    child.stderr.on('data',buf=>(server.config?.logger??console).warn(buf.toString().slice(0,800)))
-    child.on('error',()=>error(503,'Unable to start the local MetaHuman solver.'))
-    child.stdin.on('error',()=>child.kill())
-    child.on('close',code=>{
-      running=null
-      if(res.destroyed||res.writableEnded)return
-      if(code!==0)return error(500,'MetaHuman could not bake this recording. Check the local server log.')
-      res.writeHead(200,{'Content-Type':'application/octet-stream'})
-      res.end(Buffer.concat(output))
-    })
-    child.stdin.end(Buffer.concat(chunks))
+    const logger=server.config?.logger??console
+    res.once('close',()=>{if(!res.writableEnded)running?.kill()})
+    function bake({program,args,options},retry){
+      const child=running=spawn(program,args,{...options,timeout:300000})
+      const output=[]
+      let log='',tried=false
+      child.stdout.on('data',buf=>output.push(buf))
+      child.stderr.on('data',buf=>{log+=buf;tried||=voiceCrashed(log);log=log.slice(-4096);logger.warn(buf.toString().slice(0,800))})
+      child.on('error',()=>error(503,'Unable to start the local MetaHuman solver.'))
+      child.stdin.on('error',()=>child.kill())
+      child.on('close',code=>{
+        running=null
+        if(res.destroyed||res.writableEnded)return
+        if(code!==0&&retry&&tried){
+          logger.warn('The AMD voice provider stopped. Baking again on the CPU.')
+          return bake(cpuVoiceCommand,false)
+        }
+        if(code!==0)return error(500,'MetaHuman could not bake this recording. Check the local server log.')
+        res.writeHead(200,{'Content-Type':'application/octet-stream'})
+        res.end(Buffer.concat(output))
+      })
+      child.stdin.end(Buffer.concat(chunks))
+    }
+    bake(voiceCommand,true)
   })
 }
 export const voiceService={name:'local-voice-bake',configureServer:install,configurePreviewServer:install}

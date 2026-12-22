@@ -32,7 +32,7 @@ const storageKey=key=>'humanoit.last-backend.'+key
 function lastBackend(key){
   try{
     const value=localStorage.getItem(storageKey(key))
-    if(['metal','cuda','cpu'].includes(value))return value
+    if(['metal','cuda','rocm','directml','cpu'].includes(value))return value
   }catch{}
   return null
 }

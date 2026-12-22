@@ -1,6 +1,6 @@
 """Run local UE5.9 Speech2Face models with their original control order and fitted DNA."""
 from pathlib import Path
-import os, re, struct, sys, json
+import contextlib, os, re, struct, sys, json
 import numpy as np
 import onnxruntime as ort
 ASSETS=Path(os.environ.get('HUMANOIT_HOME') or Path.home()/'Humanoit')/'PrivateAssets/Speech'
@@ -30,13 +30,23 @@ class Reader:
     def strings(self):
         return [self.string() for _ in range(self.count())]
 
-def session(kind):
+def execution_providers(available,platform=sys.platform,requested=''):
+    """Prefer an installed AMD provider. The CPU always stays last."""
+    wanted=['DmlExecutionProvider'] if platform=='win32' else ['ROCMExecutionProvider','MIGraphXExecutionProvider']
+    if requested.strip().lower() not in ('','auto','rocm'):wanted=[]
+    return [name for name in wanted if name in available]+['CPUExecutionProvider']
+
+def session(kind,providers):
     asset=(EPIC/'data'/f'NNE_AudioDrivenAnimation_{kind}.uasset').read_bytes()
     p=asset.index(b'onnx\0')+5
     length=struct.unpack_from('<Q',asset,p)[0]
     opts=ort.SessionOptions()
     opts.intra_op_num_threads=5
-    return ort.InferenceSession(asset[p+8:p+8+length],sess_options=opts,providers=['CPUExecutionProvider'])
+    if 'DmlExecutionProvider' in providers:
+        # DirectML supports neither memory patterns nor parallel execution.
+        opts.enable_mem_pattern=False
+        opts.execution_mode=ort.ExecutionMode.ORT_SEQUENTIAL
+    return ort.InferenceSession(asset[p+8:p+8+length],sess_options=opts,providers=providers)
 
 def names(key):
     text=(EPIC/'Source/MetaHumanSpeech2Face/Private/DataDefs.h').read_text()
@@ -67,13 +77,39 @@ def solve(x,encoder,decoder,keys,mood=-1):
     assert np.isfinite(values).all()
     return raw,values,face,blink,head
 
+def with_fallback(run,providers):
+    """Repeat the bake on the CPU if the AMD provider cannot load or run the models."""
+    try:
+        return run(providers)
+    except Exception as error:
+        if len(providers)==1:raise
+        print(f'{providers[0]} failed, using the CPU: {error}',file=sys.stderr)
+        return run(['CPUExecutionProvider'])
+
 def bake():
     # Only mono 16 kHz PCM crosses the loopback connection. No user paths.
     x=np.frombuffer(sys.stdin.buffer.read(),dtype='<f4')
     if not 320<=len(x)<=16000*600 or not np.isfinite(x).all():
         raise ValueError('Invalid PCM')
-    encoder=session('AudioEncoder')
-    decoder=session('AnimationDecoder')
+    providers=execution_providers(ort.get_available_providers(),requested=os.environ.get('HUMANOIT_BACKEND',''))
+    # Companion repeats the bake on the CPU if the driver ends the process after this line.
+    if len(providers)>1:print('Voice is trying '+providers[0],file=sys.stderr,flush=True)
+    # ONNX Runtime prints provider failures to stdout, which carries the result.
+    with contextlib.redirect_stdout(sys.stderr):
+        raw,values,provider=with_fallback(lambda providers:animate(x,providers),providers)
+    # Companion reads this line to label the device.
+    backend={'DmlExecutionProvider':'directml','ROCMExecutionProvider':'rocm','MIGraphXExecutionProvider':'rocm'}.get(provider)
+    if backend:print('Voice backend: '+backend,file=sys.stderr)
+    active=np.flatnonzero(np.any(values>0,axis=0))
+    header=json.dumps([raw[i] for i in active]).encode()
+    out=sys.stdout.buffer
+    out.write(struct.pack('<4sIII',b'UHV1',len(x),len(header),len(active)))
+    out.write(header)
+    out.write(np.rint(values[:,active]*65535).astype('<u2').tobytes())
+
+def animate(x,providers):
+    encoder=session('AudioEncoder',providers)
+    decoder=session('AnimationDecoder',providers)
     keys=names('RigControlNames')
     n=len(x)//320
     # Limit decoder attention memory for long dialogue. Overlap the windows
@@ -88,12 +124,7 @@ def bake():
             block[:overlap]=values[start:start+overlap]*(1-fade)+block[:overlap]*fade
         values[start:end]=block
         if end==n:break
-    active=np.flatnonzero(np.any(values>0,axis=0))
-    header=json.dumps([raw[i] for i in active]).encode()
-    out=sys.stdout.buffer
-    out.write(struct.pack('<4sIII',b'UHV1',len(x),len(header),len(active)))
-    out.write(header)
-    out.write(np.rint(values[:,active]*65535).astype('<u2').tobytes())
+    return raw,values,encoder.get_providers()[0]
 
 if __name__=='__main__':
     if sys.argv[1:]!=['--pcm']:

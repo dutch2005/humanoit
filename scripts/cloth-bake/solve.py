@@ -234,6 +234,9 @@ def make_solver(rest, faces, zones, grip, pins, physical, knit, pullover=None):
     if '--metal-optimizer' in sys.argv and (pullover is not None or '--probe' in sys.argv):
         from apple_optimizer import AppleOptimizer
         sim._native = AppleOptimizer(sim)
+    elif '--rocm-optimizer' in sys.argv and (pullover is not None or '--probe' in sys.argv):
+        from rocm_optimizer import RocmOptimizer
+        sim._native = RocmOptimizer(sim._native)
     # Mass-scaled restoring forces model the constraint from the fitted cut
     # and the unmeshed fasteners. Knit has more slack than the lined jacket.
     omega = (18 if knit else 25) + 22 * grip
@@ -270,6 +273,10 @@ def advance(sim, state, body, pins, margin):
     state.velocity += correction * (.32/cfg.dt)
 
 
+def gpu_optimizer():
+    return next((name for name in ('metal', 'rocm') if f'--{name}-optimizer' in sys.argv), None)
+
+
 def settle(rest, faces, zones, grip, body, pins, physical, knit, steps, pullover=None):
     sim, margin = make_solver(rest, faces, zones, grip, pins, physical, knit, pullover)
     state = sim.create_state()
@@ -278,8 +285,8 @@ def settle(rest, faces, zones, grip, body, pins, physical, knit, steps, pullover
         if '--progress' in sys.argv and step % 3 == 0:
             # Transfer and clearance checks still follow the integration.
             print(json.dumps({'progress': step / steps}), file=sys.__stdout__, flush=True)
-    if '--probe' in sys.argv and '--metal-optimizer' in sys.argv and sim._native.calls != steps * sim.config.iterations:
-        raise RuntimeError('NeDO did not execute the requested Metal updates')
+    if '--probe' in sys.argv and gpu_optimizer() and sim._native.calls != steps * sim.config.iterations:
+        raise RuntimeError('NeDO did not execute the requested GPU updates')
     return state.positions - rest, sim.backend_name, margin
 
 
@@ -333,8 +340,9 @@ def solve(job):
     result = solve_job(job)
     if job.get('type') in ('knitCrew', 'hoodie'):
         stats = result['stats']
-        metal = stats['backend'].startswith('NeDO MLX Metal')
-        stats.update(optimizer='metal' if metal else 'cpu', device='Metal + CPU' if metal else 'CPU')
+        backend = stats['backend']
+        optimizer = 'metal' if backend.startswith('NeDO MLX Metal') else 'rocm' if backend.startswith('NeDO ROCm') else 'cpu'
+        stats.update(optimizer=optimizer, device=dict(metal='Metal + CPU', rocm='ROCm + CPU', cpu='CPU')[optimizer])
     return result
 
 
@@ -416,7 +424,7 @@ def probe():
                           knit=True, steps=1)
     if not np.isfinite(change).all() or not np.any(change[:, 1] < 0):
         raise RuntimeError('NeDO cloth self-test failed')
-    return dict(backend='metal' if '--metal-optimizer' in sys.argv else 'cpu')
+    return dict(backend=gpu_optimizer() or 'cpu')
 
 
 if __name__ == '__main__':

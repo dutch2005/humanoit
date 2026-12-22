@@ -17,7 +17,7 @@ Set up hair generation. Review the research-only terms and download sizes
 before starting. Python and the required models install in a separate
 folder under %USERPROFILE%\Humanoit\Runtimes. Keep Companion running
 while it installs and tests the models. Compatible NVIDIA systems can
-use CUDA. Other supported systems use the CPU. See the SAFE-Hair notice
+use CUDA and supported Radeon RX cards use ROCm. Others use the CPU. See the SAFE-Hair notice
 in public\licenses for usage restrictions and credits.
 
 Optional cloth baking (Windows x64)
@@ -30,7 +30,9 @@ access, Git for Windows and uv. You do not need Visual Studio.
 Close the companion and double-click Set Up Cloth Baking.cmd once. Confirm
 the download and leave the window open while it installs Python 3.12,
 NeDO and its dependencies. Setup tests the CPU solver and selects CUDA
-for garments when the local test succeeds. Other PCs can use CPU mode.
+for garments when the local test succeeds. With a supported Radeon RX
+card it also installs ROCm (about 1.2 GB). Other PCs can use CPU mode.
+Set HUMANOIT_BACKEND=cpu before setup to skip the GPU packages.
 When the checks finish, start the companion and connect again.
 
 Humanoit installs into %USERPROFILE%\Humanoit, or into HUMANOIT_HOME if

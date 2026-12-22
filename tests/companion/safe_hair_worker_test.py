@@ -35,6 +35,21 @@ class SafeHairWorkerTests(unittest.TestCase):
             with patch.object(worker.platform, 'machine', return_value='x86_64'):
                 self.assertEqual(worker.device_for(runtime, False), 'cuda' if cuda else 'cpu')
 
+    def test_rocm_has_its_own_name_and_a_requested_backend_is_never_swapped(self):
+        def runtime(hip):
+            return SimpleNamespace(version=SimpleNamespace(hip=hip),
+                                   cuda=SimpleNamespace(is_available=lambda: True))
+
+        for hip, requested, expected in (('7.14', '', 'cuda'), ('7.14', 'auto', 'cuda'), ('7.14', 'ROCm', 'cuda'),
+                                         ('7.14', 'cuda', 'cpu'), (None, 'cuda', 'cuda'), (None, 'rocm', 'cpu'),
+                                         (None, 'cpu', 'cpu')):
+            self.assertEqual(worker.device_for(runtime(hip), False, requested), expected, (hip, requested))
+
+        self.assertEqual(worker.backend_of(runtime('7.14'), 'cuda'), 'rocm')
+        self.assertEqual(worker.backend_of(runtime(None), 'cuda'), 'cuda')
+        self.assertEqual(worker.backend_of(runtime('7.14'), 'cpu'), 'cpu')
+        self.assertEqual(worker.backend_of(runtime(None), 'mps'), 'metal')
+
     def test_bounded_refinement_distances_and_gradients_match_full_matrix(self):
         for device in ['cpu'] + (['cuda'] if torch.cuda.is_available() else []):
             with self.subTest(device=device):
@@ -75,7 +90,7 @@ class SafeHairWorkerTests(unittest.TestCase):
         self.assertEqual(len(messages), 1)
         self.assertEqual(messages[0]['stage'], 'ready')
         expected = worker.device_for(torch, False)
-        self.assertEqual(messages[0]['backend'], 'metal' if expected == 'mps' else expected)
+        self.assertEqual(messages[0]['backend'], worker.backend_of(torch, expected))
         self.assertIsNone(data)
 
     @unittest.skipUnless(HOME and PORTRAIT, 'Set HUMANOIT_SAFE_HAIR_TEST_PORTRAIT to a local portrait')

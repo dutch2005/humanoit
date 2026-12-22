@@ -300,7 +300,7 @@ function drapeControls(ctx,item){
   },'commit',{panel:true})):null
   ctx.watch(()=>{
     const optimizer=usesPulloverGrid(item.type)?pulloverOptimizer():'cpu'
-    const device=item.pattern?garmentDevice():optimizer==='metal'?'Metal + CPU':optimizer==='cpu'?'CPU':'Automatic'
+    const device=item.pattern?garmentDevice():optimizer==='metal'?'Metal + CPU':optimizer==='rocm'?'ROCm + CPU':optimizer==='cpu'?'CPU':'Automatic'
     status.title=ui.restError(item.id)||('NeDO · '+device)
     status.textContent=busy?'Settling…':ui.restStatus(item.id)??(item.drape?ui.baked(item.id)?'Baked':'Fit changed':device)
   })

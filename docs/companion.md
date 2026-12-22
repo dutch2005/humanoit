@@ -83,12 +83,12 @@ Do not delete the data root itself. `PrivateAssets` holds your character package
 | Feature | Execution and requirements |
 | --- | --- |
 | Editing, project I/O, rendering and cached previews | Browser. The web editor still needs the user's licensed Epic pack and folder permissions. |
-| Tailored cloth | On Apple silicon, Slouch knit and Washed hoodie can run the learned NeDO update on Metal with CPU contacts. The other tailored cuts run on CPU. A CPU self-test covers installations without working Metal support. |
+| Tailored cloth | On Apple silicon, Slouch knit and Washed hoodie can run the learned NeDO update on Metal with CPU contacts. With ROCm PyTorch on Windows or Linux x64 the same two run it on the AMD GPU. The other tailored cuts run on CPU. A CPU self-test covers installations without working GPU support. |
 | Pattern garments on Apple silicon | Test Metal first. A failed Metal probe triggers a test of the portable CPU solver. |
 | Pattern garments on Intel Mac | Unavailable with the pinned [Warp distribution](https://pypi.org/project/warp-lang/1.18.0/#files). Other companion services work independently. |
-| Pattern garments on Windows x64 | Try Warp CUDA if a CUDA device is present. Otherwise use Warp CPU if its test succeeds. By default CUDA accelerates physics while the learned update runs on CPU. AMD and Intel GPUs currently use the CPU path. |
-| Voice | Local CPU inference using separately installed speech models and Python dependencies. |
-| 3D hair from a portrait | Optional SAFE-Hair setup on macOS 14+ or Windows 10+ x64. Internal noncommercial research only. Inference runs locally with Metal on supported Macs, CUDA on compatible NVIDIA PCs, or CPU. The Mac fitting pass uses the CPU. |
+| Pattern garments on Windows and Linux x64 | Try Warp CUDA if a CUDA device is present. Otherwise use Warp CPU if its test succeeds. By default CUDA accelerates physics while the learned update runs on CPU. With ROCm PyTorch the AMD GPU runs the learned update and the CPU runs the physics, shown as **ROCm + CPU**. Intel GPUs use the CPU path. |
+| Voice | Local inference using separately installed speech models and Python dependencies. Uses the CPU, or an AMD GPU with the optional [ONNX Runtime package](#amd-gpus). |
+| 3D hair from a portrait | Optional SAFE-Hair setup on macOS 14+ or Windows 10+ x64. Internal noncommercial research only. Inference runs locally with Metal on supported Macs, CUDA on compatible NVIDIA PCs, ROCm on supported Radeon RX cards, or CPU. The Mac fitting pass uses the CPU. |
 | Nano Banana and Tripo | The companion manages credentials and jobs locally. Generation sends prompts and images to Google or Tripo using the user's account and may cost money. |
 | MCP | The local MCP client launches the bundled stdio process using the copied configuration. The assistant may use an external LLM. Review the client's data policy before sharing editor state. |
 
@@ -112,9 +112,46 @@ From source use `npm run setup:cloth` on macOS or `scripts/cloth-bake/setup-wind
 
 This uses the existing checkpoint, FP32 math, contact rules and iteration count. Floating-point reduction order can change individual folds. Expect extra startup time and GPU memory use; short jobs may not benefit. If CUDA PyTorch is missing, the CUDA physics backend still uses the CPU network. Test with `python tests/companion/garment_cuda_test.py` in that venv, with `PYTHONPATH` pointing to the solver's `source` and `metal/src` directories.
 
+#### AMD GPUs
+
+| Feature | Linux x64 | Windows x64 |
+| --- | --- | --- |
+| Cloth | ROCm 7.14 build of PyTorch | ROCm 10.2 build of PyTorch from AMD, desktop Radeon RX 6000, 7000 and 9000 |
+| Portrait hair | No managed setup. A complete runtime in `HUMANOIT_SAFE_HAIR_HOME` with ROCm PyTorch works | Installed from the hair panel for the same cards |
+| Voice | `onnxruntime-rocm` | `onnxruntime-directml` |
+
+Cloth setup looks for a dedicated AMD GPU and installs ROCm PyTorch when it finds one. It skips this on a computer with a working NVIDIA GPU. Expect a download of about 1.2 GB on Windows and several GB on Linux. The CPU solver is installed and tested first, and stays in use if the ROCm test fails. To choose yourself, pass a backend to setup:
+
+```sh
+sh scripts/cloth-bake/setup.sh --backend rocm
+```
+
+```powershell
+node companion\windows\setup.mjs --backend rocm
+```
+
+Set these variables before starting Companion or setup.
+
+| Variable | Effect |
+| --- | --- |
+| `HUMANOIT_BACKEND` | `auto` (default), `metal`, `cuda`, `rocm` or `cpu`. A chosen GPU that fails its test still falls back to the CPU. |
+| `HUMANOIT_ROCM_GRAPH` | `0` turns the ROCm cloth update off. It is on once ROCm PyTorch is installed. |
+| `HUMANOIT_CUDA_GRAPH` | `1` turns the CUDA cloth update on. It is off by default. |
+| `HUMANOIT_GPU_GRAPH` | `1` or `0` for both. The variable for one backend wins. |
+| `HSA_OVERRIDE_GFX_VERSION` | Linux only. Runs an unlisted consumer GPU as a listed one, such as `10.3.0` for RX 6000 or `11.0.0` for RX 7000. Unsupported by AMD. |
+| `HIP_VISIBLE_DEVICES` | Selects one GPU on a computer with several, such as `0`. |
+
+The learned update is a small network that exchanges data with the CPU at every step. A fast CPU can match or beat the GPU on small garments. Compare the `seconds` value of two bakes and set `HUMANOIT_ROCM_GRAPH=0` if the CPU is quicker.
+
+For voice, install [the Windows](../scripts/speech/requirements-directml.txt) or [Linux](../scripts/speech/requirements-rocm.txt) AMD requirements in `Speech/.venv` instead of the standard file. All ONNX Runtime packages install the same Python module, so run `pip uninstall onnxruntime onnxruntime-gpu onnxruntime-rocm onnxruntime-migraphx onnxruntime-directml` first. The Linux package needs glibc 2.34 or later, such as Ubuntu 22.04. Voice uses `ROCMExecutionProvider`, then `MIGraphXExecutionProvider`, on Linux and `DmlExecutionProvider` on Windows. It repeats a failed bake on the CPU. To go back, uninstall the package again and install [the standard requirements](../scripts/speech/requirements.txt).
+
+Vulkan is not an option for these solvers. PyTorch has no general Vulkan backend for them and Warp compiles its kernels only for CPU and CUDA. Replacing them means rewriting the contact search, forces and network as shaders. WebGPU with WGSL is the better target for that work. One version would cover AMD, NVIDIA, Intel and Apple GPUs and could run in the editor without Companion.
+
+Test with `python tests/companion/amd_backend_test.py` and, in the cloth solver's core `venv`, `python tests/companion/rocm_optimizer_test.py`.
+
 The probe runs a small solve including collision, fold and stitch constraints. The two cloth services test their devices independently. On Apple silicon the tailored probe also counts learned updates on Metal through MLX. A failed Metal probe triggers a separate CPU test. Missing runtimes leave the authored cut available in the Library. Install the solver to settle loose garments over their lower layers.
 
-In the Clothing inspector, check the fit and device on the garment itself. **Metal + CPU** means the neural update runs on the GPU while integration and contact checks use the CPU. Browser caches distinguish backend results. A saved, authored drape stays portable. Different solvers can yield different folds, and a successful probe does not guarantee that every mesh will settle or be free of clipping.
+In the Clothing inspector, check the fit and device on the garment itself. **Metal + CPU** or **ROCm + CPU** means the neural update runs on the GPU while integration and contact checks use the CPU. Browser caches distinguish backend results. A saved, authored drape stays portable. Different solvers can yield different folds, and a successful probe does not guarantee that every mesh will settle or be free of clipping.
 
 **Voice** requires `~/Humanoit/PrivateAssets/Speech`. The public installer neither includes the required `face.bin` face-control mapping nor provides a tool to generate it from MetaHuman DNA. Without the mapping, Voice is unavailable even when the editor is fully installed. If you already have the mapping, also provide the licensed `epic/Source/MetaHumanSpeech2Face/Private/DataDefs.h` and the audio encoder and animation decoder assets under `epic/data`. Install [the requirements](../scripts/speech/requirements.txt) in `Speech/.venv`. A short silence sample verifies the actual mapping and output. The bundle excludes private models and licensed packs.
 

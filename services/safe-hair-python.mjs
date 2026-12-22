@@ -1,11 +1,12 @@
 import {execFile} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
-import {copyFile,mkdir} from 'node:fs/promises'
+import {copyFile,mkdir,writeFile} from 'node:fs/promises'
 import {release} from 'node:os'
 import {dirname,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {promisify} from 'node:util'
+import {requestedBackend} from './compute-backend.mjs'
 import {version,pythonVersion,pythonTargets,installManagedPython,managedPython} from './managed-python.mjs'
 
 export const hairPython=managedPython
@@ -17,10 +18,10 @@ const targets={
 }
 
 // Include all possible wheels for this platform in the review revision.
-export function hairPythonRevision(){
+export function hairPythonRevision(rocm=true){
   const target=targets[process.platform+'-'+process.arch]
   if(!target)return null
-  const names=process.platform==='win32'?[target.wheels,'windows-cuda']:[target.wheels]
+  const names=process.platform==='win32'?[target.wheels,'windows-cuda',...rocm?['windows-rocm']:[]]:[target.wheels]
   const locks=names.map(name=>createHash('sha256')
     .update(readFileSync(new URL('./hair-python/'+name+'.txt',import.meta.url))).digest('hex'))
   return {version,pythonVersion,target,locks}
@@ -57,6 +58,17 @@ async function cudaAvailable(system){
   }catch{return false}
 }
 
+const amdProbe=fileURLToPath(new URL('../scripts/cloth-bake/amd_gpu.py',import.meta.url))
+const lockFile=name=>fileURLToPath(new URL('./hair-python/'+name+'.txt',import.meta.url))
+
+// ROCm replaces torch from the CPU lock. Add the kernels for one GPU instead
+// of downloading every supported Radeon.
+export function rocmHairLock(gfx){
+  const lines=readFileSync(lockFile('windows-rocm'),'utf8').split(/\r?\n/)
+    .filter(line=>line&&!line.startsWith('#')&&(!line.includes('gfx')||line.includes('-device-'+gfx+'/')))
+  return lines.some(line=>line.includes(gfx))?lines.join('\n')+'\n':null
+}
+
 // Neither Windows torch wheel includes the C++ standard library. The pinned
 // msvc-runtime wheel installs it under Scripts. Torch adds Library/bin to
 // its DLL search path before loading msvcp140.dll, including in isolated mode.
@@ -73,19 +85,31 @@ export async function installHairPython(home,{progress,signal}={}){
   const reason=hairPythonUnsupportedReason()
   if(reason)throw Error(reason)
   return installManagedPython(home,{progress,signal,
-    async wheels(target,system){
-      const cuda=process.platform==='win32'&&await cudaAvailable(system)
+    async wheels(target,system,{python,run,work}){
+      const windows=process.platform==='win32',requested=requestedBackend()
+      const cuda=windows&&['auto','cuda'].includes(requested)&&await cudaAvailable(system)
+      if(windows&&!cuda&&['auto','rocm'].includes(requested)){
+        const gfx=await run(python,['-IB',amdProbe]).catch(()=>'')
+        const lock=gfx&&rocmHairLock(gfx)
+        if(lock){
+          const requirements=join(work,'rocm.txt')
+          await writeFile(requirements,lock)
+          return {requirements:lockFile(target.wheels),message:'Installing local hair packages',
+            gpu:{requirements,message:'Installing AMD ROCm for '+gfx,source:'rocm',replaces:'torch'}}
+        }
+        if(requested==='rocm')progress?.({message:'No supported AMD GPU found. Installing the CPU packages'})
+      }
       const lock=cuda?'windows-cuda':target.wheels
       return {
-        requirements:fileURLToPath(new URL('./hair-python/'+lock+'.txt',import.meta.url)),
+        requirements:lockFile(lock),
         message:cuda?'Installing NVIDIA CUDA and local hair packages':'Installing local hair packages'
       }
     },
     async check({python,run}){
       if(process.platform==='win32')await prepareWindowsLibraries(dirname(dirname(python)))
       const backend=await run(python,['-IBu','-c',
-        "import platform, torch; print('cuda' if torch.cuda.is_available() else 'metal' if platform.machine() == 'arm64' and torch.backends.mps.is_available() else 'cpu')"])
-      if(!['cuda','metal','cpu'].includes(backend))throw Error('Unable to identify the local compute backend.')
+        "import platform, torch; print(('rocm' if torch.version.hip else 'cuda') if torch.cuda.is_available() else 'metal' if platform.machine() == 'arm64' and torch.backends.mps.is_available() else 'cpu')"])
+      if(!['cuda','rocm','metal','cpu'].includes(backend))throw Error('Unable to identify the local compute backend.')
       return {backend}
     }
   })

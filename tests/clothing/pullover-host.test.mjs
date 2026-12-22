@@ -14,7 +14,7 @@ test('a pullover probe never relabels a legacy or unrelated cloth result',async 
   assert.equal(pulloverKey(key,false,null),key)
   assert.equal(pulloverKey(undefined,true,'metal'),undefined)
   assert.equal(solvedOptimizer({backend:'metal',knit:[{}]}),undefined)
-  for(optimizer of ['metal','cpu']){
+  for(optimizer of ['rocm','metal','cpu']){
     await requestBake('/api/clothing/bake',{type:'knitCrew'})
     assert.equal(pulloverOptimizer(),optimizer)
     assert.equal(solvedOptimizer({knit:[{}, {optimizer}]}),optimizer)
@@ -26,7 +26,7 @@ test('a pullover probe never relabels a legacy or unrelated cloth result',async 
     rememberOptimizer('invalid')
     assert.equal(pulloverOptimizer(),optimizer)
   }
-  assert.equal(keys.size,2)
+  assert.equal(keys.size,3)
   optimizer='metal'
   await requestBake('/api/clothing/bake',{type:'jacket'})
   assert.equal(pulloverOptimizer(),'cpu')

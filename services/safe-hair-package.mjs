@@ -22,11 +22,15 @@ const terms=[
   ...process.platform==='win32'?[
     {name:'Visual C++ runtime',url:'https://pypi.org/project/msvc-runtime/'},
     {name:'NVIDIA CUDA',url:'https://docs.nvidia.com/cuda/eula/index.html'},
-    {name:'NVIDIA cuDNN',url:'https://docs.nvidia.com/cudnn/reference/eula/'}
+    {name:'NVIDIA cuDNN',url:'https://docs.nvidia.com/cudnn/reference/eula/'},
+    {name:'AMD ROCm',url:'https://rocm.docs.amd.com/en/latest/about/license.html'}
   ]:[]
 ]
-const recipe={format:1,notice,terms,inputs:hairAssets,python:hairPythonRevision(),outputs:templates}
-const revision=createHash('sha256').update(JSON.stringify(recipe)).digest('hex')
+const digest=(terms,python)=>createHash('sha256')
+  .update(JSON.stringify({format:1,notice,terms,inputs:hairAssets,python,outputs:templates})).digest('hex')
+const revision=digest(terms,hairPythonRevision())
+// ROCm only adds packages. CPU and CUDA installations made before it stay valid.
+const beforeROCm=digest(terms.filter(term=>term.name!=='AMD ROCm'),hairPythonRevision(false))
 export const hairPackage=Object.freeze({
   id:'safe-hair',revision,notice,terms:Object.freeze(terms.map(Object.freeze)),
   downloadBytes:hairAssetBytes,pythonDownloadBytes:hairPythonDownloadBytes()
@@ -66,11 +70,12 @@ export async function writeHairReceipt(home,backend,signal){
 export function readHairReceipt(home){
   managedFile(home,'ready.json')
   const record=JSON.parse(readFileSync(join(home,'ready.json'),'utf8'))
-  if(!['metal','cuda','cpu'].includes(record?.backend))throw Error('Invalid SAFE-Hair backend.')
+  if(!['metal','cuda','rocm','cpu'].includes(record?.backend))throw Error('Invalid SAFE-Hair backend.')
   // Existing installations predate the receipt format. Never record consent
   // retroactively. The same publisher files are still verified before solving.
   if(Object.keys(record).length===1)return record
-  if(record.revision!==revision||!Array.isArray(record.hashes)||record.hashes.length!==templates.length||
+  const current=record.revision===revision||record.revision===beforeROCm&&record.backend!=='rocm'
+  if(!current||!Array.isArray(record.hashes)||record.hashes.length!==templates.length||
      !record.hashes.every(hash=>/^[a-f0-9]{64}$/.test(hash)))throw Error('Review the latest SAFE-Hair package.')
   return record
 }

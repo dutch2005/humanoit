@@ -10,7 +10,7 @@ import {promisify} from 'node:util'
 
 const execute=promisify(execFile)
 class SolveError extends Error {}
-async function run(python,home,raw,job,signal){
+async function run(python,home,raw,job,signal,cpu){
   // Scratch files include the portrait and masks. Keep them outside Vite's
   // document root, discard on every exit, and cache only the strand export.
   const cwd=await mkdtemp(join(tmpdir(),'humanoit-safe-hair-'))
@@ -19,7 +19,7 @@ async function run(python,home,raw,job,signal){
     // Older workers ignore this variable and still return plain SHF1.
     const options=hairWorkerOptions(cwd,python)
     options.env.HUMANOIT_HAIR_PIGMENT='1'
-    const proc=execute(python,['-IBu',hairWorker,home],{
+    const proc=execute(python,['-IBu',hairWorker,...cpu?['--cpu']:[],home],{
       ...options,signal,timeout:20*60*1000,
     })
     let edge,rejection
@@ -35,6 +35,12 @@ async function run(python,home,raw,job,signal){
     try{await proc}catch(error){
       if(error.killed)throw new SolveError('The local SAFE-Hair solve timed out.')
       if(rejection)throw new SolveError(rejection)
+      signal.throwIfAborted()
+      if(!cpu&&/^SAFE-Hair is trying ROCm/m.test(error.stderr)){
+        console.warn('ROCm could not finish the portrait hair, using the CPU. '+error.stderr.trim().split('\n').at(-1).slice(0,300))
+        job.status={stage:'loading',message:'The AMD GPU could not finish. Starting again on the CPU'}
+        return await run(python,home,raw,job,signal,true)
+      }
       throw error
     }
     return await readStrandResult(cwd,edge,true)
@@ -48,6 +54,13 @@ export function safeHairService(external){
   const setup=hairSetup({external,signal:lifetime.signal})
   const {home,python}=setup
   const available=()=>setup.status().state==='ready'
+  // Setup records the CPU when the GPU failed its test. A different requested
+  // backend also uses the CPU instead of silently running the installed one.
+  function useCPU({backend}){
+    const requested=process.env.HUMANOIT_BACKEND?.trim().toLowerCase()
+    return backend==='cpu'||requested==='cpu'||
+      !!backend&&['metal','cuda','rocm'].includes(requested)&&requested!==backend
+  }
 
   // One local model at a time across all tabs. Four retained jobs bound the
   // result cache to less than 100 MiB, without persisting user photos.
@@ -66,7 +79,8 @@ export function safeHairService(external){
     const task=randomUUID()
     const job={hash,status:{stage:'loading',message:'Reading the portrait'}}
     jobs.set(task,job)
-    active=setup.prepare().then(()=>run(python,home,raw,job,lifetime.signal),
+    const cpu=useCPU(setup.status())
+    active=setup.prepare().then(()=>run(python,home,raw,job,lifetime.signal,cpu),
       error=>{throw new SolveError(error.message)}).then(bytes=>{job.bytes=bytes},error=>{
       job.error=error instanceof SolveError?error.message:
         'SAFE-Hair failed while '+job.status.message.toLowerCase()+'. Check the local runtime.'
@@ -91,7 +105,7 @@ export function safeHairService(external){
     get available(){return available()},
     get setupStatus(){
       const state=setup.status()
-      return state.state==='ready'?{...state,notice:hairPackage.notice,pigment:1}:state
+      return state.state==='ready'?{...state,...useCPU(state)?{backend:'cpu'}:{},notice:hairPackage.notice,pigment:1}:state
     },
     install:setup.start,start,poll,close:()=>lifetime.abort()
   }

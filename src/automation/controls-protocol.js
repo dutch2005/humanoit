@@ -120,7 +120,7 @@ export const commands={
     }).refine(a=>!a.wizard||['front','left'].includes(a.angle),'Use front or left for wizard motion evidence.'),
     outputSchema:z.strictObject({
       id:z.uuid().optional(),revision:z.int().nonnegative().optional(),
-      version:z.uuidv4(),routine:z.string(),backend:z.enum(['metal','cpu','cuda','surface']),cached:z.boolean(),
+      version:z.uuidv4(),routine:z.string(),backend:z.enum(['metal','cpu','cuda','rocm','surface']),cached:z.boolean(),
       times:z.array(z.number()).length(3),angle:z.string(),
       layers:z.array(z.strictObject({id,binding:z.literal('surface').optional(),edges:int,pinnedEdges:int,pointPins:int})),
       image:z.strictObject({mimeType:z.literal('image/png'),data:z.string().max(24*1024*1024)}).optional()
