@@ -36,7 +36,7 @@ function install(server){
       const output=[]
       let log='',tried=false
       child.stdout.on('data',buf=>output.push(buf))
-      child.stderr.on('data',buf=>{log=(log+buf).slice(-4096);tried||=voiceCrashed(log);logger.warn(buf.toString().slice(0,800))})
+      child.stderr.on('data',buf=>{log+=buf;tried||=voiceCrashed(log);log=log.slice(-4096);logger.warn(buf.toString().slice(0,800))})
       child.on('error',()=>error(503,'Unable to start the local MetaHuman solver.'))
       child.stdin.on('error',()=>child.kill())
       child.on('close',code=>{

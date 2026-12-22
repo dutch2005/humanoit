@@ -62,8 +62,9 @@ export function previewBake(ctx,swap,failed,live=liveRoutine){
       bodyVersion:clip.bodyVersion,bakeVersion:clip.bakeVersion,
       groom:{settings:ctx.s.look.groom,scale:model.head.scale,lockKey:clip.hairKey,rig}}
     const raw=await previewBodyKey(input,[routines[template],clip.fps,clip.stride,clip.keys])
-    const body=pulloverKey(input.items.some(item=>item.pattern)?garmentKey(raw):raw,
-      input.items.some(item=>usesPulloverGrid(item.type)))
+    // Another routine may have ended on a different device since this clip was published.
+    const body=pulloverKey(input.items.some(item=>item.pattern)?garmentKey(raw,last.backend):raw,
+      input.items.some(item=>usesPulloverGrid(item.type)),last.optimizer)
     if(body!==clip.key||await previewHairKey(input,body)!==clip.trackKey)return null
     const channels=await loadLockClipChannels(clip,rig.frames.centers.length/3*4)
     if(!channels||!valid())return null
@@ -258,7 +259,8 @@ export function previewBake(ctx,swap,failed,live=liveRoutine){
               failed(error)
               return
             }
-            if(!timeline)receipt=info.gameClip?{template,key,scope:ctx.s.hairHistoryId,clip:info.gameClip}:null
+            if(!timeline)receipt=info.gameClip?{template,key,scope:ctx.s.hairHistoryId,clip:info.gameClip,
+              backend:info.stats?.backend,optimizer:solvedOptimizer(info.stats)}:null
             refreshFace(template)
           }catch(e){fail(e)}
         }

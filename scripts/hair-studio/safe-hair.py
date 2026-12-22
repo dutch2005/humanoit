@@ -518,7 +518,10 @@ def solve(source, assets, device, pigment=False):
     with register_optimizer_step_post_hook(progress):
         points, info = refine.refine(strands.numpy(), target, head, torso, float(xyz[wild.CHIN, 1]),
                                      iters=500, seed=0)
-    if np.abs(points[:, 0] - strands[:, 0].numpy()).max() > .0001:
+    moved = np.abs(points[:, 0] - strands[:, 0].numpy()).max() > .0001
+    if backend_of(torch, device) == 'rocm' and (moved or not np.isfinite(points).all() or np.abs(points).max() > 5000):
+        raise RuntimeError('The AMD GPU returned invalid fitted strands.')
+    if moved:
         reject('SAFE-Hair lost the original strand roots during fitting.')
     appearance = estimate_hair_colors(torch.from_numpy(points), photo, camera, head.surface_samples(),
                                       hair_mask=torch.from_numpy(mask))
