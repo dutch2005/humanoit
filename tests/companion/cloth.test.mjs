@@ -17,7 +17,7 @@ test('garment jobs validate the selected device and keep authored drapes portabl
   const solve=()=>solveGarments({input:{count:1,fabric:[1,1,1,1]},maps:[[0]]},undefined,undefined,true)
   const preview=restFit({pattern:true}),key='a'.repeat(24),pose=[0,0,0,1]
   const keys=new Set()
-  for(const [device,label] of [['metal','Apple Metal'],['cuda','NVIDIA CUDA'],['rocm','ROCm + CPU'],['cpu','CPU']]){
+  for(const [device,label] of [['metal','Apple Metal'],['rocm','ROCm + CPU'],['cuda','NVIDIA CUDA'],['cpu','CPU']]){
     backend=device
     const result=await solve(),positions=[]
     result.read(0,0,positions)

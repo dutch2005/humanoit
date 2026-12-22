@@ -40,7 +40,9 @@ fi
 test "$(git -C "$root/metal" rev-parse HEAD)" = "$metal_rev" && git -C "$root/metal" diff --quiet HEAD -- ||
   { echo 'Unexpected or modified NeDO-Metal checkout. Your files were left in place.' >&2; exit 1; }
 uv pip install --python "$root/venv/bin/python" warp-lang==1.18.0
-if [ "$backend" = cpu ]; then
+# Test the solver Companion will use for this choice.
+case $machine-$backend in *-cpu|*-rocm|Darwin-*-cuda|Linux-*-metal) portable=cpu ;; *) portable= ;; esac
+if [ -n "$portable" ]; then
   set -- --backend cpu
 elif [ "$machine" = Darwin-arm64 ]; then
   if (cd "$root/metal" && uv sync --locked --python 3.12 --extra garments) &&

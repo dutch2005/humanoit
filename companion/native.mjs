@@ -137,6 +137,8 @@ export function nativeRuntime({platform=process.platform,arch=process.arch,env=p
         warn('The AMD voice provider stopped, using the CPU.')
         return probe(cpuVoiceCommand,15000,silence)
       })
+      const notice=result.log?.toString().match(/^\w+ExecutionProvider failed, using the CPU.*/m)
+      if(notice)warn(notice[0].slice(0,600))
       if(result.length<16||result.toString('ascii',0,4)!=='UHV1'||result.readUInt32LE(4)!==frames||
         result.length!==16+result.readUInt32LE(8)+result.readUInt32LE(12)*2*(frames/320))
         throw Error('Invalid speech result')

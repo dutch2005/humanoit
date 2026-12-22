@@ -10,8 +10,10 @@ export const canAutoFit=item=>web?companionEnabled(item.pattern?'garment':'cloth
 // reports it on the solve itself, so pass that hint to new workers too.
 const pref='humanoit.dev.garmentBackend'
 let localBackend
-// A ROCm job can finish on the CPU. Until a later job reports ROCm again, use
-// the device that produced the result, or the editor would discard and repeat it.
+// A ROCm job can finish on the CPU, so either result is valid while ROCm is
+// selected. Discarding one would repeat the same solve forever.
+export const sameDevice=(a,b)=>a===b||['rocm','cpu'].includes(a)&&['rocm','cpu'].includes(b)
+// Label and look up results under the device that ran last.
 const onCPU={garment:false,cloth:false}
 const probed=key=>companionBackend(key)==='rocm'&&onCPU[key]?'cpu':companionBackend(key)
 function settle(key,device){

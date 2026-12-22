@@ -7,7 +7,7 @@ import {dirname,join,resolve} from 'node:path'
 import {createInterface} from 'node:readline'
 import {fileURLToPath} from 'node:url'
 import {promisify} from 'node:util'
-import {amdEnvironment,requestedBackend} from './compute-backend.mjs'
+import {amdEnvironment} from './compute-backend.mjs'
 import {humanoitPaths} from './humanoit-home.mjs'
 import {hasHairAssets,installHairAssets} from './safe-hair-assets.mjs'
 import {hairPython,hairPythonUnsupportedReason,installHairPython} from './safe-hair-python.mjs'
@@ -50,6 +50,8 @@ function externalHome(){
 export function hairWorkerOptions(cwd,python){
   const env={PATH:process.platform==='darwin'?dirname(python):process.env.PATH,
     MPL_IGNORE_SYSTEM_FONTS:'1',MPLBACKEND:'Agg',LANG:'en_US.UTF-8',TMPDIR:cwd,TMP:cwd,TEMP:cwd,...amdEnvironment()}
+  // The worker compares this with its PyTorch build, also in an external runtime.
+  if(process.env.HUMANOIT_BACKEND)env.HUMANOIT_BACKEND=process.env.HUMANOIT_BACKEND
   for(const name of ['SystemRoot','WINDIR','SystemDrive','ComSpec'])
     if(process.env[name])env[name]=process.env[name]
   return {cwd,env,windowsHide:true,killSignal:'SIGKILL',maxBuffer:512*1024}
@@ -91,7 +93,7 @@ async function provision(home,progress,signal){
   await runCheck(home,progress,builder,[],'Building the head template',signal)
   progress({message:'Testing the models and compute device…'})
   const test=args=>runCheck(home,progress,hairWorker,['--probe',...args],'Testing SAFE-Hair',signal)
-  try{return (await test(found==='cpu'||requestedBackend()==='cpu'?['--cpu']:[])).backend}
+  try{return (await test(found==='cpu'?['--cpu']:[])).backend}
   catch(error){
     signal?.throwIfAborted()
     if(found!=='rocm')throw error

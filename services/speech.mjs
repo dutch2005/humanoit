@@ -34,15 +34,15 @@ function install(server){
     function bake({program,args,options},retry){
       const child=running=spawn(program,args,{...options,timeout:300000})
       const output=[]
-      let log=''
+      let log='',tried=false
       child.stdout.on('data',buf=>output.push(buf))
-      child.stderr.on('data',buf=>{log=(log+buf).slice(-4096);logger.warn(buf.toString().slice(0,800))})
+      child.stderr.on('data',buf=>{log=(log+buf).slice(-4096);tried||=voiceCrashed(log);logger.warn(buf.toString().slice(0,800))})
       child.on('error',()=>error(503,'Unable to start the local MetaHuman solver.'))
       child.stdin.on('error',()=>child.kill())
       child.on('close',code=>{
         running=null
         if(res.destroyed||res.writableEnded)return
-        if(code!==0&&retry&&voiceCrashed(log)){
+        if(code!==0&&retry&&tried){
           logger.warn('The AMD voice provider stopped. Baking again on the CPU.')
           return bake(cpuVoiceCommand,false)
         }

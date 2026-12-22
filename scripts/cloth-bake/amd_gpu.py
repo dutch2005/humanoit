@@ -1,4 +1,5 @@
 """Print the LLVM target of a dedicated AMD GPU with a ROCm PyTorch build, or nothing."""
+import contextlib
 import os
 import re
 import shutil
@@ -65,7 +66,19 @@ def detect(platform: str = sys.platform) -> str | None:
     return linux_target() if platform.startswith('linux') else None
 
 
+def has_cuda() -> bool:
+    """Ask the driver tool, then Warp, which setup has already installed."""
+    if output('nvidia-smi', '-L').strip():
+        return True
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            import warp
+            return bool(warp.get_cuda_devices())
+    except Exception: # A broken Warp install must not hide the AMD GPU.
+        return False
+
+
 if __name__ == '__main__':
     # Automatic setup keeps the existing CUDA path on a computer with both vendors.
-    if '--auto' not in sys.argv or not output('nvidia-smi', '-L').strip():
+    if '--auto' not in sys.argv or not has_cuda():
         print(detect() or '')

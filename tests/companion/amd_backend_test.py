@@ -61,6 +61,20 @@ class DetectionTests(unittest.TestCase):
                   patch.object(amd_gpu.subprocess, 'run', side_effect=error)):
                 self.assertEqual(amd_gpu.output('rocminfo'), '')
 
+    def test_automatic_setup_finds_cuda_without_nvidia_smi(self):
+        def warp(devices):
+            return patch.dict(sys.modules, warp=SimpleNamespace(get_cuda_devices=lambda: devices))
+
+        with patch.object(amd_gpu, 'output', return_value=''):
+            with warp(['cuda:0']):
+                self.assertTrue(amd_gpu.has_cuda())
+            with warp([]):
+                self.assertFalse(amd_gpu.has_cuda())
+            with patch.dict(sys.modules, warp=None):
+                self.assertFalse(amd_gpu.has_cuda())
+        with patch.object(amd_gpu, 'output', return_value='GPU 0: NVIDIA'):
+            self.assertTrue(amd_gpu.has_cuda())
+
     def test_other_platforms_have_no_rocm(self):
         self.assertIsNone(amd_gpu.detect('darwin'))
 

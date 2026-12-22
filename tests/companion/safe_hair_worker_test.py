@@ -35,9 +35,15 @@ class SafeHairWorkerTests(unittest.TestCase):
             with patch.object(worker.platform, 'machine', return_value='x86_64'):
                 self.assertEqual(worker.device_for(runtime, False), 'cuda' if cuda else 'cpu')
 
-    def test_rocm_has_its_own_name(self):
+    def test_rocm_has_its_own_name_and_a_requested_backend_is_never_swapped(self):
         def runtime(hip):
-            return SimpleNamespace(version=SimpleNamespace(hip=hip))
+            return SimpleNamespace(version=SimpleNamespace(hip=hip),
+                                   cuda=SimpleNamespace(is_available=lambda: True))
+
+        for hip, requested, expected in (('7.14', '', 'cuda'), ('7.14', 'auto', 'cuda'), ('7.14', 'ROCm', 'cuda'),
+                                         ('7.14', 'cuda', 'cpu'), (None, 'cuda', 'cuda'), (None, 'rocm', 'cpu'),
+                                         (None, 'cpu', 'cpu')):
+            self.assertEqual(worker.device_for(runtime(hip), False, requested), expected, (hip, requested))
 
         self.assertEqual(worker.backend_of(runtime('7.14'), 'cuda'), 'rocm')
         self.assertEqual(worker.backend_of(runtime(None), 'cuda'), 'cuda')

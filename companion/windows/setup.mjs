@@ -87,7 +87,7 @@ export function installCloth({root, paths, bakeCommand} = nativeRuntime(), run =
     '6322482fb651c9f0c5016c982587b8d3acc442a2', run)
   const venv = join(root, 'venv')
   const cloth = bakeCommand(null)
-  const garment = bakeCommand(requested === 'cpu' ? 'cpu' : 'auto')
+  const garment = bakeCommand(['auto', 'cuda'].includes(requested) ? 'auto' : 'cpu')
   const python = cloth.program
   if (!existsSync(python)) {
     if (existsSync(venv)) throw new Error(`Incomplete Python environment in ${venv}. Move it aside and run setup again.`)

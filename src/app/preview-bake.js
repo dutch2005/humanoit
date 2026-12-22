@@ -5,7 +5,7 @@ import {motionOutfit,usesPortrait} from '../motion/preview-outfit.js'
 import {captureTake} from '../motion/take.js'
 import {fitKey,fullFitKey} from '../clothing/drape.js'
 import {garmentBackend,garmentDevice,garmentKey,rememberBackend,pulloverOptimizer,pulloverKey,
-  rememberOptimizer,solvedOptimizer} from '../clothing/cloth-host.js'
+  rememberOptimizer,sameDevice,solvedOptimizer} from '../clothing/cloth-host.js'
 import {usesPulloverGrid} from '../clothing/definitions.js'
 import {attachCompanionWorker} from '../platform/companion.js'
 import {previewInput,previewOutfit} from '../motion/preview-input.js'
@@ -36,8 +36,8 @@ function inputs(ctx,template){
 }
 
 export function previewBake(ctx,swap,failed,live=liveRoutine){
-  const matches=stats=>(!stats?.backend||stats.backend===garmentBackend())&&
-    (!solvedOptimizer(stats)||solvedOptimizer(stats)===pulloverOptimizer())
+  const matches=stats=>(!stats?.backend||sameDevice(stats.backend,garmentBackend()))&&
+    (!solvedOptimizer(stats)||sameDevice(solvedOptimizer(stats),pulloverOptimizer()))
   const jobs=previewJobs(options=>{
     const worker=attachPack(new Worker(new URL('../motion/preview-worker.js',import.meta.url),{type:'module',name:'Dynamic preview'}))
     attachCompanionWorker(worker,options)

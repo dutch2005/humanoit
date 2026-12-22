@@ -8,7 +8,7 @@ registerHooks({load(url,context,next){
   return next(url,context)
 }})
 const {installCompanion}=await import('../../src/platform/companion.js')
-const {garmentBackend,garmentDevice,pulloverOptimizer,rememberBackend,rememberOptimizer}=await import('../../src/clothing/cloth-host.js')
+const {garmentBackend,garmentDevice,pulloverOptimizer,rememberBackend,rememberOptimizer,sameDevice}=await import('../../src/clothing/cloth-host.js')
 const {restFit}=await import('../../src/clothing/rest-fit.js')
 
 const key='e'.repeat(24),rotations=[0,0,0,1]
@@ -26,6 +26,22 @@ test('a ROCm job that finished on the CPU is kept instead of solved again',()=>{
       assert.equal(fit.needed,false)
     }
   }
+})
+
+test('two garments on different devices never invalidate each other',()=>{
+  for(const [options,remember,field] of [[{pattern:true},rememberBackend,'backend'],[{pullover:true},rememberOptimizer,'optimizer']]){
+    const fits=['cpu','rocm'].map(result=>{
+      const fit=restFit(options),record={key,rotations,[field]:result}
+      remember(result)
+      fit.apply(record)
+      return {fit,record}
+    })
+    for(const last of ['cpu','rocm']){
+      remember(last)
+      for(const {fit,record} of fits)assert.equal(fit.choose(null,key,rotations),record)
+    }
+  }
+  assert.ok(!sameDevice('cuda','cpu')&&!sameDevice('metal','cpu')&&!sameDevice('cuda','rocm'))
 })
 
 test('the CPU label follows the result, and only a ROCm probe can be overridden',()=>{

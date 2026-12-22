@@ -86,15 +86,21 @@ def prepare_image(work):
     return source
 
 
-def device_for(torch, cpu):
-    if not cpu:
-        if torch.cuda.is_available():
-            return 'cuda'
-        # Intel Mac PyTorch can advertise Metal under Rosetta but its
-        # autocast context rejects MPS even when mixed precision is off.
-        if torch.backends.mps.is_available() and platform.machine() == 'arm64':
-            return 'mps'
-    return 'cpu'
+def device_for(torch, cpu, requested=''):
+    if cpu:
+        return 'cpu'
+    device = 'cpu'
+    if torch.cuda.is_available():
+        device = 'cuda'
+    # Intel Mac PyTorch can advertise Metal under Rosetta but its
+    # autocast context rejects MPS even when mixed precision is off.
+    elif torch.backends.mps.is_available() and platform.machine() == 'arm64':
+        device = 'mps'
+    # Never run another vendor's GPU in place of the requested one.
+    requested = requested.strip().lower()
+    if requested in ('metal', 'cuda', 'rocm', 'cpu') and requested != backend_of(torch, device):
+        return 'cpu'
+    return device
 
 
 def backend_of(torch, device):
@@ -474,6 +480,9 @@ def solve(source, assets, device, pigment=False):
     params = cfg.infer
     prediction = reconstruct(model, photo, camera.to(device), int(params.steps),
                              float(params.cfg_scale), float(params.tau_occ), 0)
+    if backend_of(torch, device) == 'rocm' and not prediction['pts'].isfinite().all():
+        # A GPU fault, not a bad portrait. Companion repeats the job on the CPU.
+        raise RuntimeError('The AMD GPU returned invalid strands.')
     if not prediction['pts'].numel() or not prediction['pts'].isfinite().all():
         reject('No usable strands found. Try a portrait with the full hairstyle visible.')
     ids = prediction['fol_idx'].cpu().numpy()
@@ -581,7 +590,7 @@ def main():
     if getattr(torch.version, 'hip', None) and not options.cpu:
         # Companion repeats the job with --cpu if the GPU fails after this line.
         print('SAFE-Hair is trying ROCm', file=sys.stderr, flush=True)
-    device = device_for(torch, options.cpu)
+    device = device_for(torch, options.cpu, os.environ.get('HUMANOIT_BACKEND', ''))
     assets = home / 'assets'
     if options.probe:
         return probe(assets, device)
