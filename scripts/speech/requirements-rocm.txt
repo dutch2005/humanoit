@@ -1,0 +1,4 @@
+# AMD on Linux. Use instead of requirements.txt, never together: every
+# onnxruntime package installs the same Python module.
+numpy==2.4.6
+onnxruntime-rocm==1.22.2.post3

@@ -38,7 +38,7 @@ export function companionPage(session,change){
   const status=attr(span('mcp-status'),{role:'status'})
   const hair=hairSetup(signal)
   const services=[['cloth','Tailored cloth'],['garment','Pattern garments'],['voice','Voice']]
-  const names={metal:'Metal',cuda:'CUDA',cpu:'CPU'}
+  const names={metal:'Metal',cuda:'CUDA',rocm:'ROCm + CPU',directml:'DirectML',cpu:'CPU'}
   const action=button('Connect',async()=>{
     if(companion.connected)companion.disconnect()
     else await ensureCompanion('connection',{signal})
@@ -80,7 +80,7 @@ export function companionPage(session,change){
     action.lastElementChild.textContent=connected?'Disconnect':'Connect'
     list.replaceChildren(...services.map(([key,title])=>{
       const result=companion.services[key]
-      const name=key==='cloth'&&result?.backend==='metal'?'Metal + CPU':names[result?.backend]
+      const name=key==='cloth'&&result?.backend==='metal'?'Metal + CPU':key==='voice'&&result?.backend==='rocm'?'ROCm':names[result?.backend]
       const label=!result?'Unchecked':result.available?name:'Unavailable'
       return div('setting-row',div('',h('h3','',title),result?.reason&&info(result.reason)),span('',label))
     }))
@@ -88,5 +88,5 @@ export function companionPage(session,change){
   window.addEventListener('humanoit-companion-changed',refresh,{signal})
   refresh()
   return {id:'companion',title:'Companion',scope:'This browser',fields:['rememberCompanion'],content,
-    aliases:'projects folder directory remember connection local server install connect hardware gpu metal cuda cpu solver safe-hair hair generation',load,dispose:()=>lifetime.abort()}
+    aliases:'projects folder directory remember connection local server install connect hardware gpu metal cuda rocm amd directml cpu solver safe-hair hair generation',load,dispose:()=>lifetime.abort()}
 }

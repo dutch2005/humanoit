@@ -220,7 +220,15 @@ def prepare(backend, x, faces, mask, bodies, body_faces, fabric, folds, tacks):
         velocity = (nxt - prev) * damping
         return nxt
 
+    step.optimizer = getattr(advance, 'optimizer', None)
     return step, device
+
+
+def outcome(step, backend, device):
+    """Never label a solve as ROCm after its learned update moved to the CPU."""
+    if step.optimizer is None or step.optimizer.active:
+        return dict(backend=backend, device=device)
+    return dict(backend='cpu', device='CPU')
 
 
 def backends(requested):
@@ -254,6 +262,8 @@ def probe(requested):
             result = step(x, body, body, x[mask])
             if not np.isfinite(result).all() or not np.any(result[~mask] != x[~mask]):
                 raise RuntimeError('Invalid NeDO probe result')
+            if outcome(step, backend, device)['backend'] != backend:
+                raise RuntimeError(f'The {backend} device failed its self-test')
         except Exception as error:
             if requested or backend == 'cpu':
                 raise
@@ -330,7 +340,7 @@ def run(data, backend='metal'):
         result, steps, motion = settle_still(x, mask, bodies[0], targets[0], advance,
                                              lambda value: send(progress=value))
         send(result=base64.b64encode(result.astype('<f4').tobytes()).decode(),
-             stats=dict(backend=backend, device=device, seconds=round(time.monotonic()-start, 3),
+             stats=dict(**outcome(advance, backend, device), seconds=round(time.monotonic()-start, 3),
                         steps=steps, motionMm=motion, vertices=len(x), triangles=len(faces)))
         return
     output = []
@@ -358,13 +368,13 @@ def run(data, backend='metal'):
             else:
                 output[a] += (x - output[a]) * (1 - a / overlap)
     send(result=base64.b64encode(np.asarray(output, '<f4').tobytes()).decode(),
-         stats=dict(backend=backend, device=device, seconds=round(time.monotonic()-start, 3),
+         stats=dict(**outcome(advance, backend, device), seconds=round(time.monotonic()-start, 3),
                     steps=total, vertices=len(x), triangles=len(faces)))
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--backend', choices=('metal', 'cuda', 'cpu'))
+    parser.add_argument('--backend', choices=('metal', 'cuda', 'rocm', 'cpu'))
     parser.add_argument('--probe', action='store_true')
     options = parser.parse_args()
     with contextlib.redirect_stdout(sys.stderr):

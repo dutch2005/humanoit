@@ -3,7 +3,11 @@ import {spawnSync} from 'node:child_process'
 import {existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {parseArgs} from 'node:util'
 import {nativeRuntime} from '../native.mjs'
+import {requestedBackend} from '../../services/compute-backend.mjs'
+
+const amdProbe = fileURLToPath(new URL('../../scripts/cloth-bake/amd_gpu.py', import.meta.url))
 
 function execute(program, args, {capture = false, env = process.env} = {}) {
   const result = spawnSync(program, args, {
@@ -51,7 +55,27 @@ export function uvEnv(paths, env = process.env) {
   return {...env, UV_CACHE_DIR: paths.uvCache, UV_PYTHON_INSTALL_DIR: paths.python, UV_PYTHON_PREFERENCE: 'only-managed'}
 }
 
-export function installCloth({root, paths, bakeCommand} = nativeRuntime(), run = execute) {
+// The CPU solver already works here, so a ROCm problem is a warning.
+function installRocm({python, requested, bakeCommand, uv, run}) {
+  try {
+    const gpu = run(python, ['-B', amdProbe, ...requested === 'auto' ? ['--auto'] : []], {capture: true})
+    if (!gpu) {
+      if (requested === 'rocm') console.warn('No AMD GPU with a Windows ROCm build of PyTorch was found. Cloth baking uses the CPU.')
+      return
+    }
+    console.log(`Installing PyTorch for AMD ROCm (${gpu}). This is a download of about 1.2 GB.`)
+    // rocm is a small Python package that AMD publishes only as source.
+    uv(['pip', 'install', '--python', python, '--only-binary', ':all:', '--no-binary', 'rocm',
+      '--index', 'https://stable.repo.amd.com/rocm/whl-next/', `torch[device-${gpu}]==2.15.0+rocm10.2.0`])
+    for (const {program, args, options} of [bakeCommand('rocm'), bakeCommand(null, false, 'rocm')])
+      run(program, [...args, '--probe'], options)
+    console.log('Cloth baking is ready on ROCm + CPU.')
+  } catch (error) {
+    console.warn(`ROCm is unavailable, cloth baking uses the CPU. Update the AMD driver and run setup again. ${error.message}`)
+  }
+}
+
+export function installCloth({root, paths, bakeCommand} = nativeRuntime(), run = execute, requested = requestedBackend()) {
   const uv = (args, options) => run('uv.exe', args, {...options, env: uvEnv(paths)})
   run('git.exe', ['--version'])
   uv(['--version'])
@@ -63,7 +87,7 @@ export function installCloth({root, paths, bakeCommand} = nativeRuntime(), run =
     '6322482fb651c9f0c5016c982587b8d3acc442a2', run)
   const venv = join(root, 'venv')
   const cloth = bakeCommand(null)
-  const garment = bakeCommand('auto')
+  const garment = bakeCommand(requested === 'cpu' ? 'cpu' : 'auto')
   const python = cloth.program
   if (!existsSync(python)) {
     if (existsSync(venv)) throw new Error(`Incomplete Python environment in ${venv}. Move it aside and run setup again.`)
@@ -80,11 +104,14 @@ export function installCloth({root, paths, bakeCommand} = nativeRuntime(), run =
   run(python, [...cloth.args, '--probe'], cloth.options)
   uv(['pip', 'install', '--python', python, 'warp-lang==1.18.0'])
   run(garment.program, [...garment.args, '--probe'], garment.options)
+  if (['auto', 'rocm'].includes(requested)) installRocm({python, requested, bakeCommand, uv, run})
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     if (process.platform !== 'win32') throw new Error('Use this setup on Windows.')
+    const {backend} = parseArgs({options: {backend: {type: 'string'}}}).values
+    if (backend) process.env.HUMANOIT_BACKEND = backend
     installCloth()
     console.log('Cloth baking is ready. Restart Humanoit Companion and connect in the editor.')
   } catch (error) {

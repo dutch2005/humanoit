@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {mkdtemp,readFile,readdir,realpath,rm,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {join,resolve} from 'node:path'
 import {spawnSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 import {confirmTerms,insideCheckout,install,parseArgs,plan,setEnvValue} from '../../scripts/local-setup.mjs'
@@ -138,8 +138,8 @@ test('plan ignores a name field in a manifest entry',()=>{
 })
 
 test('insideCheckout rejects the checkout and its folders but not a sibling',()=>{
-  assert.equal(insideCheckout('/work/app','/work/app'),true)
-  assert.equal(insideCheckout('/work/app/data','/work/app'),true)
-  assert.equal(insideCheckout('/work/app-data','/work/app'),false)
-  assert.equal(insideCheckout('/other','/work/app'),false)
+  assert.equal(insideCheckout(resolve('/work/app'),resolve('/work/app')),true)
+  assert.equal(insideCheckout(resolve('/work/app/data'),resolve('/work/app')),true)
+  assert.equal(insideCheckout(resolve('/work/app-data'),resolve('/work/app')),false)
+  assert.equal(insideCheckout(resolve('/other'),resolve('/work/app')),false)
 })

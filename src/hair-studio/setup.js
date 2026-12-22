@@ -40,7 +40,7 @@ const credits=(label='Package terms and credits')=>attr(h('a','',label),{
   'aria-label':'Package terms and credits',
   href:'./licenses/SAFE-Hair.txt',target:'_blank',rel:'noopener noreferrer'
 })
-const backends={metal:'Metal',mps:'Metal',cuda:'CUDA',cpu:'CPU'}
+const backends={metal:'Metal',mps:'Metal',cuda:'CUDA',rocm:'ROCm',cpu:'CPU'}
 export const hairDevice=status=>backends[status?.safeHairSetup?.backend]
 function size(bytes){
   return bytes>=1e9?(bytes/1e9).toFixed(1)+' GB':bytes<1e6?Math.ceil(bytes/1e3)+' KB':(bytes/1e6).toFixed(1)+' MB'

@@ -10,7 +10,7 @@ import {promisify} from 'node:util'
 
 const execute=promisify(execFile)
 class SolveError extends Error {}
-async function run(python,home,raw,job,signal){
+async function run(python,home,raw,job,signal,cpu){
   // Scratch files include the portrait and masks. Keep them outside Vite's
   // document root, discard on every exit, and cache only the strand export.
   const cwd=await mkdtemp(join(tmpdir(),'humanoit-safe-hair-'))
@@ -19,7 +19,7 @@ async function run(python,home,raw,job,signal){
     // Older workers ignore this variable and still return plain SHF1.
     const options=hairWorkerOptions(cwd,python)
     options.env.HUMANOIT_HAIR_PIGMENT='1'
-    const proc=execute(python,['-IBu',hairWorker,home],{
+    const proc=execute(python,['-IBu',hairWorker,...cpu?['--cpu']:[],home],{
       ...options,signal,timeout:20*60*1000,
     })
     let edge,rejection
@@ -66,7 +66,9 @@ export function safeHairService(external){
     const task=randomUUID()
     const job={hash,status:{stage:'loading',message:'Reading the portrait'}}
     jobs.set(task,job)
-    active=setup.prepare().then(()=>run(python,home,raw,job,lifetime.signal),
+    // Setup records the CPU when the GPU failed its test. Do not try that GPU again.
+    const cpu=setup.status().backend==='cpu'||process.env.HUMANOIT_BACKEND?.trim().toLowerCase()==='cpu'
+    active=setup.prepare().then(()=>run(python,home,raw,job,lifetime.signal,cpu),
       error=>{throw new SolveError(error.message)}).then(bytes=>{job.bytes=bytes},error=>{
       job.error=error instanceof SolveError?error.message:
         'SAFE-Hair failed while '+job.status.message.toLowerCase()+'. Check the local runtime.'

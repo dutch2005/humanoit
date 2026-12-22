@@ -228,7 +228,7 @@ async function bakeBody(input,fps,stride,keys,identity){
       const cached=(!pattern||!!pattern.cached)&&knit.every(s=>s.cached)
       stats={...pattern,knit,cached,garmentCached:!!pattern?.cached,garmentSeconds:pattern?.seconds,
         device:pattern&&pattern.backend!=='cpu'?pattern.device+' + CPU':
-          knit.some(s=>s.optimizer==='metal')?'Metal + CPU':'CPU',
+          knit.some(s=>s.optimizer==='metal')?'Metal + CPU':knit.some(s=>s.optimizer==='rocm')?'ROCm + CPU':'CPU',
         seconds:cached?0:+((performance.now()-started)/1000).toFixed(2)}
     }
     return {samples,layouts,stats,face:{key:identity,...faceReference(input.model,body)}}

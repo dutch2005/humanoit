@@ -2,7 +2,7 @@ import {companionBackend,companionEnabled} from '../platform/companion.js'
 import {web} from '../platform/host.js'
 
 export const garmentURL='/api/clothing/nedo/garment'
-export const supportedBackend=backend=>backend==='metal'||backend==='cuda'||backend==='cpu'
+export const supportedBackend=backend=>['metal','cuda','rocm','cpu'].includes(backend)
 export const canAutoFit=item=>web?companionEnabled(item.pattern?'garment':'cloth'):import.meta.env?.MODE!=='petite'
 
 // Reading a cached solve must never start a device probe. Web pairing
@@ -34,11 +34,12 @@ export function garmentKey(key,backend=garmentBackend()){
 
 export function garmentDevice(){
   const backend=garmentBackend()
-  return backend==='metal'?'Apple Metal':backend==='cuda'?'NVIDIA CUDA':backend==='cpu'?'CPU':'Automatic'
+  return backend==='metal'?'Apple Metal':backend==='cuda'?'NVIDIA CUDA':backend==='rocm'?'AMD ROCm':backend==='cpu'?'CPU':'Automatic'
 }
 
 // The pullover optimizer and pattern solver have separate self-tests. A Mac
 // may have a working pattern interpreter and only a CPU tailored runtime.
+const optimizers=['metal','rocm','cpu']
 const optimizerPref='humanoit.dev.pulloverOptimizer'
 let optimizer
 export function pulloverOptimizer(){
@@ -50,13 +51,13 @@ export function pulloverOptimizer(){
   return optimizer
 }
 export function rememberOptimizer(device){
-  if(web||device===optimizer||!['metal','cpu'].includes(device))return
+  if(web||device===optimizer||!optimizers.includes(device))return
   optimizer=device
   try{globalThis.localStorage?.setItem(optimizerPref,device)}catch{}
 }
 export function pulloverKey(key,enabled,device=pulloverOptimizer()){
   if(!enabled)return key
-  if(key&&['metal','cpu'].includes(device))return key+'/pullover-'+device
+  if(key&&optimizers.includes(device))return key+'/pullover-'+device
 }
 export function solvedOptimizer(stats){
   return stats?.knit?.find(s=>s.optimizer)?.optimizer

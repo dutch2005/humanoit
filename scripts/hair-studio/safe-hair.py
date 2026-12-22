@@ -97,6 +97,28 @@ def device_for(torch, cpu):
     return 'cpu'
 
 
+def backend_of(torch, device):
+    """ROCm builds of PyTorch also use the cuda device name."""
+    if device == 'cuda' and getattr(torch.version, 'hip', None):
+        return 'rocm'
+    return 'metal' if device == 'mps' else device
+
+
+def with_cpu_fallback(torch, device, run):
+    """Repeat a failed ROCm job on the CPU, including when it runs out of memory."""
+    try:
+        return run(device)
+    except RuntimeError as error:
+        if backend_of(torch, device) != 'rocm':
+            raise
+        print(f'ROCm failed, using the CPU: {error}', file=sys.stderr)
+    # Leave the except block first. Its traceback keeps GPU tensors alive.
+    gc.collect()
+    torch.cuda.empty_cache()
+    report('loading', 'The AMD GPU could not finish. Starting again on the CPU')
+    return run('cpu')
+
+
 def local_backbone(name):
     # The Hair20K checkpoint includes the fine-tuned DINOv2 parameters. Build
     # only its architecture here, bypassing SAFE-Hair's torch.hub downloader.
@@ -200,9 +222,9 @@ def probe(assets, device):
     result = reconstruct(model, torch.full((3, 512, 512), 0.5), camera, 1, 1., 0., 0)
     if not result['pts'].numel() or not result['pts'].isfinite().all():
         reject('The SAFE-Hair test produced invalid strands.')
-    label = {'cuda': 'NVIDIA CUDA', 'mps': 'Apple Metal', 'cpu': 'CPU'}[device]
-    report('ready', 'SAFE-Hair is ready on ' + label + '.',
-           backend='metal' if device == 'mps' else device)
+    backend = backend_of(torch, device)
+    label = {'cuda': 'NVIDIA CUDA', 'rocm': 'AMD ROCm', 'metal': 'Apple Metal', 'cpu': 'CPU'}[backend]
+    report('ready', 'SAFE-Hair is ready on ' + label + '.', backend=backend)
 
 
 def estimate_pigment(points, frame, hair, visible, project):
@@ -576,7 +598,7 @@ def main():
     if options.probe:
         return probe(assets, device)
     pigment = os.environ.get('HUMANOIT_HAIR_PIGMENT') == '1'
-    export(work, *solve(source, assets, device, pigment))
+    export(work, *with_cpu_fallback(torch, device, lambda where: solve(source, assets, where, pigment)))
 
 
 if __name__ == '__main__':

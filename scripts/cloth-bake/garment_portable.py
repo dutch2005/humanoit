@@ -2,7 +2,8 @@
 
 The backend selects Warp's CPU or CUDA device for mesh queries, Divide and
 Truncate (DAT), elasticity, pleats and friction. Both use the native FP32
-CPU network by default. Only the opt-in CUDA path imports torch.
+CPU network by default. ROCm runs only that network on the GPU and keeps the
+Warp kernels on the CPU. Only ROCm and the opt-in CUDA path import torch.
 """
 import os
 import sys
@@ -293,7 +294,7 @@ def portable(backend, iterations, x, faces, mask, bodies, body_faces, fabric, fo
     wp.init()
     if backend == 'cuda' and not wp.get_cuda_devices():
         raise RuntimeError('Warp found no usable NVIDIA CUDA device')
-    device = wp.get_device(backend)
+    device = wp.get_device('cpu' if backend == 'rocm' else backend)
     scene = Sequence(x, x, np.zeros_like(x), faces, np.zeros(len(faces), np.int32),
                      bodies, np.arange(len(bodies))/10, body_faces)
     name = f'{device.name} (CUDA) + CPU network' if device.is_cuda else 'CPU'
@@ -308,9 +309,15 @@ def portable(backend, iterations, x, faces, mask, bodies, body_faces, fabric, fo
                 print(f'CUDA graph unavailable, using CPU network: {error}', file=sys.stderr)
         if solver is None:
             solver = Solver(scene, mask, fabric, folds, tacks)
+        if backend == 'rocm':
+            from rocm_optimizer import RocmOptimizer
+            solver.native = RocmOptimizer(solver.native)
+            name = solver.native.gpu if solver.native.active else name
 
     def advance(prev, body, next_body, inertia):
         with wp.ScopedDevice(device):
             return solver.advance(prev, body, next_body, inertia, iterations)
 
+    # The learned update can move to the CPU during a job. Report where it ended.
+    advance.optimizer = solver.native if backend == 'rocm' else None
     return advance, name

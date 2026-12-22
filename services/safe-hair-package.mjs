@@ -22,7 +22,8 @@ const terms=[
   ...process.platform==='win32'?[
     {name:'Visual C++ runtime',url:'https://pypi.org/project/msvc-runtime/'},
     {name:'NVIDIA CUDA',url:'https://docs.nvidia.com/cuda/eula/index.html'},
-    {name:'NVIDIA cuDNN',url:'https://docs.nvidia.com/cudnn/reference/eula/'}
+    {name:'NVIDIA cuDNN',url:'https://docs.nvidia.com/cudnn/reference/eula/'},
+    {name:'AMD ROCm',url:'https://rocm.docs.amd.com/en/latest/about/license.html'}
   ]:[]
 ]
 const recipe={format:1,notice,terms,inputs:hairAssets,python:hairPythonRevision(),outputs:templates}
@@ -66,7 +67,7 @@ export async function writeHairReceipt(home,backend,signal){
 export function readHairReceipt(home){
   managedFile(home,'ready.json')
   const record=JSON.parse(readFileSync(join(home,'ready.json'),'utf8'))
-  if(!['metal','cuda','cpu'].includes(record?.backend))throw Error('Invalid SAFE-Hair backend.')
+  if(!['metal','cuda','rocm','cpu'].includes(record?.backend))throw Error('Invalid SAFE-Hair backend.')
   // Existing installations predate the receipt format. Never record consent
   // retroactively. The same publisher files are still verified before solving.
   if(Object.keys(record).length===1)return record

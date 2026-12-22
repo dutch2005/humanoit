@@ -7,6 +7,7 @@ import {dirname,join,resolve} from 'node:path'
 import {createInterface} from 'node:readline'
 import {fileURLToPath} from 'node:url'
 import {promisify} from 'node:util'
+import {amdEnvironment,requestedBackend} from './compute-backend.mjs'
 import {humanoitPaths} from './humanoit-home.mjs'
 import {hasHairAssets,installHairAssets} from './safe-hair-assets.mjs'
 import {hairPython,hairPythonUnsupportedReason,installHairPython} from './safe-hair-python.mjs'
@@ -48,7 +49,7 @@ function externalHome(){
 // a temp directory even with Python's isolated mode.
 export function hairWorkerOptions(cwd,python){
   const env={PATH:process.platform==='darwin'?dirname(python):process.env.PATH,
-    MPL_IGNORE_SYSTEM_FONTS:'1',MPLBACKEND:'Agg',LANG:'en_US.UTF-8',TMPDIR:cwd,TMP:cwd,TEMP:cwd}
+    MPL_IGNORE_SYSTEM_FONTS:'1',MPLBACKEND:'Agg',LANG:'en_US.UTF-8',TMPDIR:cwd,TMP:cwd,TEMP:cwd,...amdEnvironment()}
   for(const name of ['SystemRoot','WINDIR','SystemDrive','ComSpec'])
     if(process.env[name])env[name]=process.env[name]
   return {cwd,env,windowsHide:true,killSignal:'SIGKILL',maxBuffer:512*1024}
@@ -83,14 +84,20 @@ async function runCheck(home,progress,script,args,label,signal){
 
 async function provision(home,progress,signal){
   progress({message:'Setting up Python and local dependencies…'})
-  await installHairPython(home,{progress,signal})
+  const {backend:found}=await installHairPython(home,{progress,signal})
   progress({message:'Checking model files…'})
   await installHairAssets(home,{progress,signal})
   progress({message:'Building the head template on this computer…'})
   await runCheck(home,progress,builder,[],'Building the head template',signal)
   progress({message:'Testing the models and compute device…'})
-  const {backend}=await runCheck(home,progress,hairWorker,['--probe'],'Testing SAFE-Hair',signal)
-  return backend
+  const test=args=>runCheck(home,progress,hairWorker,['--probe',...args],'Testing SAFE-Hair',signal)
+  try{return (await test(found==='cpu'||requestedBackend()==='cpu'?['--cpu']:[])).backend}
+  catch(error){
+    signal?.throwIfAborted()
+    if(found!=='rocm')throw error
+    progress({message:'The AMD GPU failed its test. Testing the CPU…'})
+    return (await test(['--cpu'])).backend
+  }
 }
 
 function readOwner(lock){
@@ -117,7 +124,7 @@ async function claim(home,lock){
   }
 }
 
-const backends=['metal','cuda','cpu']
+const backends=['metal','cuda','rocm','cpu']
 export function hairSetup({external=externalHome(),home=external||managedHairHome(),signal,
     install=provision,check=installed,unsupported=hairPythonUnsupportedReason()}={}){
   const managed=!external

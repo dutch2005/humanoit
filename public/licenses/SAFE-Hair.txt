@@ -52,8 +52,10 @@ https://huggingface.co/litert-community/MediaPipe-FaceLandmarker
 Installed software retains its own notices and license files. These include
 the Python distribution, uv, PyTorch and the other Python packages. NVIDIA
 software terms apply to the optional CUDA build on compatible Windows PCs.
+AMD software terms apply to the optional ROCm build on supported Radeon PCs.
 https://docs.python.org/3/license.html
 https://docs.astral.sh/uv/reference/policies/license/
 https://pypi.org/project/msvc-runtime/
 https://docs.nvidia.com/cuda/eula/index.html
 https://docs.nvidia.com/cudnn/reference/eula/
+https://rocm.docs.amd.com/en/latest/about/license.html

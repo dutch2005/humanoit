@@ -1,0 +1,24 @@
+# CPython 3.12, windows-rocm. AMD builds that replace torch in windows-x64.txt. Setup installs only the matching gfx packages.
+https://stable.repo.amd.com/rocm/whl-next/rocm-bootstrap/rocm_bootstrap-0.3.0-py3-none-any.whl --hash=sha256:62d0160ecdd86f7132dbab9aec257cb2c96327df2592b0633aa6bb56399cc095
+https://stable.repo.amd.com/rocm/whl-next/rocm/rocm-10.2.0.tar.gz --hash=sha256:1ed367cf6fcaeb183ac2cb930605320c6486888881b7d523c998f521f328f027
+https://stable.repo.amd.com/rocm/whl-next/rocm-sdk-core/rocm_sdk_core-10.2.0-py3-none-win_amd64.whl --hash=sha256:29bee175603f9fee6824027adf227a994be77e34d398f1700a817cbd17aa722f
+https://stable.repo.amd.com/rocm/whl-next/rocm-sdk-libraries/rocm_sdk_libraries-10.2.0-py3-none-win_amd64.whl --hash=sha256:68371e193500750f3b6b5f441097457c15204dc6edccd6dc808e8aa40c9d0ca6
+https://stable.repo.amd.com/rocm/whl-next/torch/torch-2.15.0%2Brocm10.2.0-cp312-cp312-win_amd64.whl --hash=sha256:d00bdcd0847f2108245656e3476fde6710ab4507071a68ac714023c59bd5fe12
+https://stable.repo.amd.com/rocm/whl-next/rocm-sdk-device-gfx1030/rocm_sdk_device_gfx1030-10.2.0-py3-none-win_amd64.whl --hash=sha256:e3fe607ddf6193127a6e362997817f6b9f9eae8c2988d39e0358e6ef7bdd4aba
+https://stable.repo.amd.com/rocm/whl-next/amd-torch-device-gfx1030/amd_torch_device_gfx1030-2.15.0%2Brocm10.2.0-cp312-cp312-win_amd64.whl --hash=sha256:2ca8be3ba2a6cd5538fefeb8e18610e70397e29a97bcad263a6a000acf1e5946
+https://stable.repo.amd.com/rocm/whl-next/rocm-sdk-device-gfx1031/rocm_sdk_device_gfx1031-10.2.0-py3-none-win_amd64.whl --hash=sha256:f14ad8ff94397e31e30a73cfe826aad03f4d0f067dcdca15dde64f73d3c34589
+https://stable.repo.amd.com/rocm/whl-next/amd-torch-device-gfx1031/amd_torch_device_gfx1031-2.15.0%2Brocm10.2.0-cp312-cp312-win_amd64.whl --hash=sha256:d63916742845c17bceaccca97a3815e46891b1521950b470c50101948e83f17c
+https://stable.repo.amd.com/rocm/whl-next/rocm-sdk-device-gfx1032/rocm_sdk_device_gfx1032-10.2.0-py3-none-win_amd64.whl --hash=sha256:4f2fb60ac303958b1f7ff14031d4ed3418cb5776846f1bcd3d7fb98eac17d787
+https://stable.repo.amd.com/rocm/whl-next/amd-torch-device-gfx1032/amd_torch_device_gfx1032-2.15.0%2Brocm10.2.0-cp312-cp312-win_amd64.whl --hash=sha256:9db6c14a1a5d606f619e87bb0f30318d193235af860066c1c8ef50adbfacb12b
+https://stable.repo.amd.com/rocm/whl-next/rocm-sdk-device-gfx1034/rocm_sdk_device_gfx1034-10.2.0-py3-none-win_amd64.whl --hash=sha256:de03eb400019140c018da176000bc8584275b0d4155263bae88d5229963503b8
+https://stable.repo.amd.com/rocm/whl-next/amd-torch-device-gfx1034/amd_torch_device_gfx1034-2.15.0%2Brocm10.2.0-cp312-cp312-win_amd64.whl --hash=sha256:83555288489a9a2b5ad7277ec4b05881ae0e37396c48d2b07e5d914b25ba8ead
+https://stable.repo.amd.com/rocm/whl-next/rocm-sdk-device-gfx1100/rocm_sdk_device_gfx1100-10.2.0-py3-none-win_amd64.whl --hash=sha256:3b7e70b6ac994570c3167efd1347501c05fdce81a0c1a52b5befd83a4cab13c7
+https://stable.repo.amd.com/rocm/whl-next/amd-torch-device-gfx1100/amd_torch_device_gfx1100-2.15.0%2Brocm10.2.0-cp312-cp312-win_amd64.whl --hash=sha256:6b4c51f4ddd8fe05e8a17c04fdfcab76082d4722c432713c81adb215e0fa1698
+https://stable.repo.amd.com/rocm/whl-next/rocm-sdk-device-gfx1101/rocm_sdk_device_gfx1101-10.2.0-py3-none-win_amd64.whl --hash=sha256:4f6d0be252216e5788625591289f2219637a803665e0c15df457ec3a88bd4a85
+https://stable.repo.amd.com/rocm/whl-next/amd-torch-device-gfx1101/amd_torch_device_gfx1101-2.15.0%2Brocm10.2.0-cp312-cp312-win_amd64.whl --hash=sha256:433b5e81c3b7ed32cb4a33445f00c5d3d0643a5687b4daa7f22463b3f4e59974
+https://stable.repo.amd.com/rocm/whl-next/rocm-sdk-device-gfx1102/rocm_sdk_device_gfx1102-10.2.0-py3-none-win_amd64.whl --hash=sha256:a48583e408ca559c4c95e4f371a618e8a8a6c62c6750a793072ed175775e2f08
+https://stable.repo.amd.com/rocm/whl-next/amd-torch-device-gfx1102/amd_torch_device_gfx1102-2.15.0%2Brocm10.2.0-cp312-cp312-win_amd64.whl --hash=sha256:a984d26a00ad3c849b107dd27acdefbafaacbb28ee2fad51defef0f75160b5d4
+https://stable.repo.amd.com/rocm/whl-next/rocm-sdk-device-gfx1200/rocm_sdk_device_gfx1200-10.2.0-py3-none-win_amd64.whl --hash=sha256:7f1145898c2c7789c96696dcfa7fba2b94326e97fdbfb677ddc6ac6b11c4d3d0
+https://stable.repo.amd.com/rocm/whl-next/amd-torch-device-gfx1200/amd_torch_device_gfx1200-2.15.0%2Brocm10.2.0-cp312-cp312-win_amd64.whl --hash=sha256:9e45bd208f0107ac15825106c15dd987034374e5ea56de387bb4369389629317
+https://stable.repo.amd.com/rocm/whl-next/rocm-sdk-device-gfx1201/rocm_sdk_device_gfx1201-10.2.0-py3-none-win_amd64.whl --hash=sha256:1a002f3552287c49886f57afc8868db34603cd7189fd3431256dc7c724e57577
+https://stable.repo.amd.com/rocm/whl-next/amd-torch-device-gfx1201/amd_torch_device_gfx1201-2.15.0%2Brocm10.2.0-cp312-cp312-win_amd64.whl --hash=sha256:b2e4df25361d41072e402bf4b0fa3f1d2ee46d983d0c3f15b08918ff6a972aee
