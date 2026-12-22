@@ -1,6 +1,6 @@
 """Run local UE5.9 Speech2Face models with their original control order and fitted DNA."""
 from pathlib import Path
-import os, re, struct, sys, json
+import contextlib, os, re, struct, sys, json
 import numpy as np
 import onnxruntime as ort
 ASSETS=Path(os.environ.get('HUMANOIT_HOME') or Path.home()/'Humanoit')/'PrivateAssets/Speech'
@@ -91,8 +91,12 @@ def bake():
     x=np.frombuffer(sys.stdin.buffer.read(),dtype='<f4')
     if not 320<=len(x)<=16000*600 or not np.isfinite(x).all():
         raise ValueError('Invalid PCM')
-    raw,values,provider=with_fallback(lambda providers:animate(x,providers),
-        execution_providers(ort.get_available_providers(),requested=os.environ.get('HUMANOIT_BACKEND','')))
+    providers=execution_providers(ort.get_available_providers(),requested=os.environ.get('HUMANOIT_BACKEND',''))
+    # Companion repeats the bake on the CPU if the driver ends the process after this line.
+    if len(providers)>1:print('Voice is trying '+providers[0],file=sys.stderr,flush=True)
+    # ONNX Runtime prints provider failures to stdout, which carries the result.
+    with contextlib.redirect_stdout(sys.stderr):
+        raw,values,provider=with_fallback(lambda providers:animate(x,providers),providers)
     # Companion reads this line to label the device.
     backend={'DmlExecutionProvider':'directml','ROCMExecutionProvider':'rocm','MIGraphXExecutionProvider':'rocm'}.get(provider)
     if backend:print('Voice backend: '+backend,file=sys.stderr)

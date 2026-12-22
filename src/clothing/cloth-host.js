@@ -10,8 +10,15 @@ export const canAutoFit=item=>web?companionEnabled(item.pattern?'garment':'cloth
 // reports it on the solve itself, so pass that hint to new workers too.
 const pref='humanoit.dev.garmentBackend'
 let localBackend
+// A ROCm job can finish on the CPU. Until a later job reports ROCm again, use
+// the device that produced the result, or the editor would discard and repeat it.
+const onCPU={garment:false,cloth:false}
+const probed=key=>companionBackend(key)==='rocm'&&onCPU[key]?'cpu':companionBackend(key)
+function settle(key,device){
+  if(device==='rocm'||device==='cpu')onCPU[key]=device==='cpu'
+}
 export function garmentBackend(){
-  if(web)return companionBackend('garment')
+  if(web)return probed('garment')
   if(localBackend===undefined){
     localBackend=null
     try{
@@ -23,7 +30,8 @@ export function garmentBackend(){
 }
 
 export function rememberBackend(backend){
-  if(web||!supportedBackend(backend)||backend===localBackend)return
+  if(web)return settle('garment',backend)
+  if(!supportedBackend(backend)||backend===localBackend)return
   localBackend=backend
   try{globalThis.localStorage?.setItem(pref,backend)}catch{}
 }
@@ -43,7 +51,7 @@ const optimizers=['metal','rocm','cpu']
 const optimizerPref='humanoit.dev.pulloverOptimizer'
 let optimizer
 export function pulloverOptimizer(){
-  if(web)return companionBackend('cloth')
+  if(web)return probed('cloth')
   if(optimizer===undefined){
     optimizer=null
     try{rememberOptimizer(globalThis.localStorage?.getItem(optimizerPref))}catch{}
@@ -51,7 +59,8 @@ export function pulloverOptimizer(){
   return optimizer
 }
 export function rememberOptimizer(device){
-  if(web||device===optimizer||!optimizers.includes(device))return
+  if(web)return settle('cloth',device)
+  if(device===optimizer||!optimizers.includes(device))return
   optimizer=device
   try{globalThis.localStorage?.setItem(optimizerPref,device)}catch{}
 }

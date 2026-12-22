@@ -5,7 +5,7 @@ import {join} from 'node:path'
 import test from 'node:test'
 import {nativeRuntime} from '../../companion/native.mjs'
 import {amdEnvironment,graphEnabled,hasRocmTorch,requestedBackend} from '../../services/compute-backend.mjs'
-import {rocmHairLocks} from '../../services/safe-hair-python.mjs'
+import {rocmHairLock} from '../../services/safe-hair-python.mjs'
 
 const linux={platform:'linux',arch:'x64',home:'/home/test',env:{PATH:'/usr/bin'}}
 const reply=backend=>Buffer.from(JSON.stringify({backend}))
@@ -17,6 +17,7 @@ function runtime(options,{fails=[],...rest}={}){
     const device=at>0?args[at+1]:args.includes('--rocm-optimizer')?'rocm':args.includes('--metal-optimizer')?'metal':
       args.some(arg=>arg.endsWith('garment.py'))?rest.auto??'cpu':'cpu'
     calls.push({device,env,timeout})
+    if(fails.includes(device)&&rest.killed)rest.wait?.(timeout)
     if(fails.includes(device))throw Object.assign(Error('exit 1'),{log:Buffer.from(rest.log??''),killed:rest.killed})
     return reply(device)
   }})
@@ -67,14 +68,21 @@ test('a missing or crashing HIP runtime falls back to a separately tested CPU wi
   assert.match(aborted.warnings[0],/HSA_OVERRIDE_GFX_VERSION/)
 })
 
-test('a hung ROCm probe leaves the CPU check enough time before the editor gives up',async()=>{
+test('a hung ROCm probe leaves the CPU check enough time before the editor gives up',async t=>{
+  t.mock.timers.enable({apis:['Date']})
   const client=await readFile(new URL('../../src/platform/web/companion.js',import.meta.url),'utf8')
   const limit=Number(client.match(/includes\(key\)\?(\d+):/)[1])
   for(const key of ['cloth','garment'])for(const env of [{},{HUMANOIT_BACKEND:'rocm'}]){
-    const {native,calls}=runtime({env},{fails:['rocm'],killed:true})
+    const {native,calls}=runtime({env},{fails:['rocm'],killed:true,wait:ms=>t.mock.timers.tick(ms)})
     assert.equal((await native.nativeCapabilities(key))[key].backend,'cpu')
     assert.deepEqual(calls.map(call=>call.device),['rocm','cpu'])
     assert.ok(calls.reduce((sum,call)=>sum+call.timeout,0)<limit,key)
+  }
+  // A quick failure or an explicit CPU keeps the full time for a cold kernel build.
+  for(const env of [{},{HUMANOIT_BACKEND:'cpu'}]){
+    const {native,calls}=runtime({env},{fails:['rocm']})
+    await native.nativeCapabilities('garment')
+    assert.equal(calls.at(-1).timeout,35000)
   }
 })
 
@@ -88,6 +96,7 @@ test('NVIDIA, Apple and CPU computers keep their devices and never start a ROCm 
   for(const env of [{HUMANOIT_BACKEND:'cpu'},{HUMANOIT_BACKEND:'cuda'},{HUMANOIT_ROCM_GRAPH:'0'},{HUMANOIT_GPU_GRAPH:'0'}])
     assert.ok(!(await runtime({env}).backends()).includes('rocm'),JSON.stringify(env))
   assert.deepEqual(await runtime({platform:'darwin',arch:'arm64',env:{HUMANOIT_BACKEND:'cpu'}}).backends(),['cpu','cpu'])
+  assert.deepEqual(await runtime({platform:'darwin',arch:'arm64',env:{HUMANOIT_BACKEND:'rocm'}}).backends(),['cpu','cpu'])
   // An explicit choice still tests the device when the package check finds nothing.
   assert.deepEqual(await runtime({rocmTorch:()=>false,env:{HUMANOIT_BACKEND:'rocm'}}).backends(),['rocm','rocm'])
 })
@@ -109,6 +118,22 @@ test('voice reports the provider that ran, and the CPU when none is named',async
   }
 })
 
+test('voice repeats on the CPU only when an AMD provider ended the process',async()=>{
+  const output=Buffer.alloc(16)
+  output.write('UHV1')
+  output.writeUInt32LE(3200,4)
+  for(const [log,available,runs] of [['Voice is trying DmlExecutionProvider\n',true,2],['No module named onnxruntime\n',false,1]]){
+    const backends=[]
+    const {nativeCapabilities}=nativeRuntime({...linux,warn(){},probe:async({options:{env}})=>{
+      backends.push(env.HUMANOIT_BACKEND)
+      if(env.HUMANOIT_BACKEND==='cpu')return output
+      throw Object.assign(Error('crash'),{log:Buffer.from(log)})
+    }})
+    assert.equal((await nativeCapabilities('voice')).voice.available,available)
+    assert.equal(backends.length,runs)
+  }
+})
+
 test('only a ROCm build of PyTorch counts as installed',async t=>{
   const venv=await mkdtemp(join(tmpdir(),'humanoit-rocm-'))
   t.after(()=>rm(venv,{recursive:true,force:true}))
@@ -122,17 +147,15 @@ test('only a ROCm build of PyTorch counts as installed',async t=>{
   }
 })
 
-test('hair installs pinned ROCm packages for one GPU and shares every other pin with the CPU',async()=>{
+test('hair installs pinned ROCm packages for one GPU',async()=>{
   const lock=await readFile(new URL('../../services/hair-python/windows-rocm.txt',import.meta.url),'utf8')
   for(const line of lock.trim().split(/\r?\n/).slice(1))
     assert.match(line,/^https:\/\/stable\.repo\.amd\.com\/rocm\/whl-next\/\S+\.(whl|tar\.gz) --hash=sha256:[a-f0-9]{64}$/)
-  const {shared,torch}=rocmHairLocks('gfx1031')
-  assert.ok(!shared.includes('/torch-')&&shared.includes('/numpy-'))
-  const files=torch.trim().split('\n').map(line=>line.split(' ')[0].split('/').at(-1))
+  const files=rocmHairLock('gfx1031').trim().split('\n').map(line=>line.split(' ')[0].split('/').at(-1))
   assert.equal(files.length,7)
   assert.equal(files.filter(file=>file.includes('gfx1031')).length,2)
   assert.equal(files.filter(file=>file.includes('gfx')).length,2)
   assert.ok(files.some(file=>file.startsWith('torch-2.15.0%2Brocm')))
   assert.deepEqual(files.filter(file=>file.endsWith('.tar.gz')),['rocm-10.2.0.tar.gz'])
-  assert.equal(rocmHairLocks('gfx1036'),null)
+  assert.equal(rocmHairLock('gfx1036'),null)
 })

@@ -31,7 +31,11 @@ export function runBake(input,signal,device,write,optimizer){
     signal?.addEventListener('abort',cancel,{once:true})
     if(signal?.aborted)cancel()
     child.on('error',()=>{failure=fail(503,'Install the local NeDO solver with the cloth setup tool.')})
-    child.stderr.on('data',chunk=>{log=(log+chunk).slice(-1024)})
+    child.stderr.on('data',chunk=>{
+      log=(log+chunk).slice(-1024)
+      const notice=/^ROCm unavailable.*/m.exec(chunk)
+      if(notice)console.warn(notice[0].slice(0,600))
+    })
     child.stdout.on('data',chunk=>{
       if(device)timer.refresh()
       if((bytes+=chunk.length)>limit)return stop(fail(500,'NeDO returned too much data.'))

@@ -35,6 +35,12 @@ async function run(python,home,raw,job,signal,cpu){
     try{await proc}catch(error){
       if(error.killed)throw new SolveError('The local SAFE-Hair solve timed out.')
       if(rejection)throw new SolveError(rejection)
+      signal.throwIfAborted()
+      if(!cpu&&/^SAFE-Hair is trying ROCm/m.test(error.stderr)){
+        console.warn('ROCm could not finish the portrait hair, using the CPU. '+error.stderr.trim().split('\n').at(-1).slice(0,300))
+        job.status={stage:'loading',message:'The AMD GPU could not finish. Starting again on the CPU'}
+        return await run(python,home,raw,job,signal,true)
+      }
       throw error
     }
     return await readStrandResult(cwd,edge,true)
@@ -48,6 +54,13 @@ export function safeHairService(external){
   const setup=hairSetup({external,signal:lifetime.signal})
   const {home,python}=setup
   const available=()=>setup.status().state==='ready'
+  // Setup records the CPU when the GPU failed its test. A different requested
+  // backend also uses the CPU instead of silently running the installed one.
+  function useCPU({backend}){
+    const requested=process.env.HUMANOIT_BACKEND?.trim().toLowerCase()
+    return backend==='cpu'||requested==='cpu'||
+      !!backend&&['metal','cuda','rocm'].includes(requested)&&requested!==backend
+  }
 
   // One local model at a time across all tabs. Four retained jobs bound the
   // result cache to less than 100 MiB, without persisting user photos.
@@ -66,8 +79,7 @@ export function safeHairService(external){
     const task=randomUUID()
     const job={hash,status:{stage:'loading',message:'Reading the portrait'}}
     jobs.set(task,job)
-    // Setup records the CPU when the GPU failed its test. Do not try that GPU again.
-    const cpu=setup.status().backend==='cpu'||process.env.HUMANOIT_BACKEND?.trim().toLowerCase()==='cpu'
+    const cpu=useCPU(setup.status())
     active=setup.prepare().then(()=>run(python,home,raw,job,lifetime.signal,cpu),
       error=>{throw new SolveError(error.message)}).then(bytes=>{job.bytes=bytes},error=>{
       job.error=error instanceof SolveError?error.message:
@@ -93,7 +105,7 @@ export function safeHairService(external){
     get available(){return available()},
     get setupStatus(){
       const state=setup.status()
-      return state.state==='ready'?{...state,notice:hairPackage.notice,pigment:1}:state
+      return state.state==='ready'?{...state,...useCPU(state)?{backend:'cpu'}:{},notice:hairPackage.notice,pigment:1}:state
     },
     install:setup.start,start,poll,close:()=>lifetime.abort()
   }

@@ -92,17 +92,33 @@ export async function installManagedPython(home,{progress=()=>{},signal,wheels,c
     await run(uv,['python','install','--no-bin','--no-registry',pythonVersion])
     await run(uv,['venv','--managed-python','--no-python-downloads','--python',pythonVersion,
       '--allow-existing',join(root,'.venv')])
-    for(const {requirements,message,source} of [await wheels(target,system,{python,run,work})].flat()){
-      stage(message)
-      // Only a named, hash-pinned source package may build, with the installed setuptools.
-      // Earlier steps installed its dependencies. The check below finds any that are missing.
-      await run(uv,['pip','install','--python',python,'--no-index','--require-hashes',
-        ...source?['--no-deps','--only-binary',':all:','--no-binary',source,'--no-build-isolation']:['--no-build'],
-        '--requirements',requirements],3600000)
+    const packages=(command,...options)=>run(uv,['pip',...command,'--python',python,'--no-index',
+      '--require-hashes',...options],3600000)
+    async function verify(){
+      stage('Checking the installed Python packages')
+      await run(uv,['pip','check','--python',python])
+      return check({python,run})
     }
-    stage('Checking the installed Python packages')
-    await run(uv,['pip','check','--python',python])
-    return await check({python,run})
+    const {requirements,message,gpu}=await wheels(target,system,{python,run,work})
+    stage(message)
+    // The lock lists every package. Sync also removes an earlier ROCm installation.
+    const base=['sync',requirements]
+    await packages(base,'--no-build')
+    const result=await verify()
+    if(!gpu)return result
+    try{
+      stage(gpu.message)
+      // Only a named, hash-pinned source package may build, with the installed setuptools.
+      // The first step installed the dependencies. The check finds any that are missing.
+      await packages(['install','--requirements',gpu.requirements],'--no-deps','--only-binary',':all:','--no-binary',gpu.source,'--no-build-isolation')
+      return await verify()
+    }catch(error){
+      signal?.throwIfAborted()
+      console.warn(action+' failed, using the CPU packages. '+(error.stderr?.trim().split('\n').at(-1).slice(0,300)??''))
+      stage('Restoring the CPU packages')
+      await packages(base,'--no-build','--reinstall-package',gpu.replaces)
+      return await verify()
+    }
   }catch(error){
     signal?.throwIfAborted()
     if(error.name==='AbortError')throw error

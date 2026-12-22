@@ -19,6 +19,9 @@ function runProbe({program,args,options},timeout,input){
   })
 }
 
+// Only an attempted AMD provider earns a second run on the CPU.
+export const voiceCrashed=log=>/^Voice is trying /m.test(log??'')
+
 function cachedProbe(check,reason){
   let pending,expires=0
   return async()=>{
@@ -69,6 +72,7 @@ export function nativeRuntime({platform=process.platform,arch=process.arch,env=p
   const assets=paths.speech
   const voiceCommand={program:path.join(assets,'.venv',python),args:['-B',speech,'--pcm'],
     options:{windowsHide:true,env:env.HUMANOIT_BACKEND?{...base,HUMANOIT_BACKEND:env.HUMANOIT_BACKEND}:base}}
+  const cpuVoiceCommand={...voiceCommand,options:{...voiceCommand.options,env:{...voiceCommand.options.env,HUMANOIT_BACKEND:'cpu'}}}
   const voiceFiles=[voiceCommand.program,path.join(assets,'face.bin'),
     path.join(assets,'epic/Source/MetaHumanSpeech2Face/Private/DataDefs.h'),
     ...['AnimationDecoder','AudioEncoder'].map(kind=>path.join(assets,'epic/data/NNE_AudioDrivenAnimation_'+kind+'.uasset'))]
@@ -105,29 +109,34 @@ export function nativeRuntime({platform=process.platform,arch=process.arch,env=p
     cloth:cachedProbe(async()=>{
       const rocm=await tryRocm(null,'rocm')
       if(rocm)return rocm
-      if(platform==='darwin'&&arch==='arm64'&&requestedBackend(env)!=='cpu'){
+      if(platform==='darwin'&&arch==='arm64'&&['auto','metal'].includes(requestedBackend(env))){
         try{return await checkBake(null,15000,['metal'],'metal')}
         catch{/* A CPU-only install can still fit every tailored cut. */}
       }
       return checkBake(null,15000,['cpu'])
     },'The local NeDO cloth solver is missing or failed its self-test.'),
     garment:cachedProbe(async()=>{
-      const requested=requestedBackend(env)
+      const requested=requestedBackend(env),start=Date.now()
       const rocm=await tryRocm('rocm')
       if(rocm)return rocm
-      const remaining=requested==='rocm'||rocmTorch(path.join(root,'venv'),windows)?23000:35000
-      if(platform==='darwin'&&requested!=='cpu'){
+      const remaining=Math.min(35000,43000-(Date.now()-start))
+      if(platform==='darwin'&&['auto','metal'].includes(requested)){
         try{return await checkBake('metal',12000,['metal'])}
         catch{return checkBake('cpu',23000,['cpu'])}
       }
-      if(requested==='cpu'||requested==='rocm')return checkBake('cpu',remaining,['cpu'])
+      if(!['auto','cuda'].includes(requested))return checkBake('cpu',remaining,['cpu'])
       // The portable probe tries CUDA first and exercises the CPU if needed.
       return checkBake('auto',remaining,['cuda','cpu'])
     },'No working pattern solver was found on this machine.'),
     voice:cachedProbe(async()=>{
       // Test the actual encoder, decoder and face mapping with 200 ms of silence.
       const frames=3200
-      const result=await probe(voiceCommand,15000,Buffer.alloc(frames*4))
+      const silence=Buffer.alloc(frames*4)
+      const result=await probe(voiceCommand,15000,silence).catch(error=>{
+        if(!voiceCrashed(error.log?.toString()))throw error
+        warn('The AMD voice provider stopped, using the CPU.')
+        return probe(cpuVoiceCommand,15000,silence)
+      })
       if(result.length<16||result.toString('ascii',0,4)!=='UHV1'||result.readUInt32LE(4)!==frames||
         result.length!==16+result.readUInt32LE(8)+result.readUInt32LE(12)*2*(frames/320))
         throw Error('Invalid speech result')
@@ -139,7 +148,7 @@ export function nativeRuntime({platform=process.platform,arch=process.arch,env=p
     const keys=Object.keys(probes).filter(name=>key===undefined||key===name)
     return Object.fromEntries(await Promise.all(keys.map(async name=>[name,await probes[name]()])))
   }
-  return {root,paths,nativeCapabilities,bakeCommand,voiceCommand,voiceInstalled}
+  return {root,paths,nativeCapabilities,bakeCommand,voiceCommand,cpuVoiceCommand,voiceInstalled}
 }
 
-export const {nativeCapabilities,bakeCommand,voiceCommand,voiceInstalled}=nativeRuntime()
+export const {nativeCapabilities,bakeCommand,voiceCommand,cpuVoiceCommand,voiceInstalled}=nativeRuntime()

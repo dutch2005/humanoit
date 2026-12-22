@@ -18,10 +18,10 @@ const targets={
 }
 
 // Include all possible wheels for this platform in the review revision.
-export function hairPythonRevision(){
+export function hairPythonRevision(rocm=true){
   const target=targets[process.platform+'-'+process.arch]
   if(!target)return null
-  const names=process.platform==='win32'?[target.wheels,'windows-cuda','windows-rocm']:[target.wheels]
+  const names=process.platform==='win32'?[target.wheels,'windows-cuda',...rocm?['windows-rocm']:[]]:[target.wheels]
   const locks=names.map(name=>createHash('sha256')
     .update(readFileSync(new URL('./hair-python/'+name+'.txt',import.meta.url))).digest('hex'))
   return {version,pythonVersion,target,locks}
@@ -61,13 +61,12 @@ async function cudaAvailable(system){
 const amdProbe=fileURLToPath(new URL('../scripts/cloth-bake/amd_gpu.py',import.meta.url))
 const lockFile=name=>fileURLToPath(new URL('./hair-python/'+name+'.txt',import.meta.url))
 
-// Keep the shared packages from the CPU lock. Replace only torch, and add the
-// kernels for one GPU instead of downloading every supported Radeon.
-export function rocmHairLocks(gfx){
-  const read=name=>readFileSync(lockFile(name),'utf8').split(/\r?\n/).filter(line=>line&&!line.startsWith('#'))
-  const devices=read('windows-rocm').filter(line=>!/gfx/.test(line)||line.includes('-device-'+gfx+'/'))
-  if(!devices.some(line=>line.includes(gfx)))return null
-  return {shared:read('windows-x64').filter(line=>!/\/torch-/.test(line)).join('\n')+'\n',torch:devices.join('\n')+'\n'}
+// ROCm replaces torch from the CPU lock. Add the kernels for one GPU instead
+// of downloading every supported Radeon.
+export function rocmHairLock(gfx){
+  const lines=readFileSync(lockFile('windows-rocm'),'utf8').split(/\r?\n/)
+    .filter(line=>line&&!line.startsWith('#')&&(!line.includes('gfx')||line.includes('-device-'+gfx+'/')))
+  return lines.some(line=>line.includes(gfx))?lines.join('\n')+'\n':null
 }
 
 // Neither Windows torch wheel includes the C++ standard library. The pinned
@@ -85,21 +84,18 @@ async function prepareWindowsLibraries(venv){
 export async function installHairPython(home,{progress,signal}={}){
   const reason=hairPythonUnsupportedReason()
   if(reason)throw Error(reason)
-  let rocm=false
   return installManagedPython(home,{progress,signal,
     async wheels(target,system,{python,run,work}){
       const windows=process.platform==='win32',requested=requestedBackend()
       const cuda=windows&&['auto','cuda'].includes(requested)&&await cudaAvailable(system)
       if(windows&&!cuda&&['auto','rocm'].includes(requested)){
         const gfx=await run(python,['-IB',amdProbe]).catch(()=>'')
-        const locks=gfx&&rocmHairLocks(gfx)
-        if(locks){
-          rocm=true
-          const shared=join(work,'shared.txt'),torch=join(work,'rocm.txt')
-          await writeFile(shared,locks.shared)
-          await writeFile(torch,locks.torch)
-          return [{requirements:shared,message:'Installing local hair packages'},
-            {requirements:torch,message:'Installing AMD ROCm for '+gfx,source:'rocm'}]
+        const lock=gfx&&rocmHairLock(gfx)
+        if(lock){
+          const requirements=join(work,'rocm.txt')
+          await writeFile(requirements,lock)
+          return {requirements:lockFile(target.wheels),message:'Installing local hair packages',
+            gpu:{requirements,message:'Installing AMD ROCm for '+gfx,source:'rocm',replaces:'torch'}}
         }
         if(requested==='rocm')progress?.({message:'No supported AMD GPU found. Installing the CPU packages'})
       }
@@ -113,8 +109,6 @@ export async function installHairPython(home,{progress,signal}={}){
       if(process.platform==='win32')await prepareWindowsLibraries(dirname(dirname(python)))
       const backend=await run(python,['-IBu','-c',
         "import platform, torch; print(('rocm' if torch.version.hip else 'cuda') if torch.cuda.is_available() else 'metal' if platform.machine() == 'arm64' and torch.backends.mps.is_available() else 'cpu')"])
-        // An unsupported AMD driver can end the process. The CPU still works.
-        .catch(error=>{if(rocm&&!signal?.aborted)return 'cpu';throw error})
       if(!['cuda','rocm','metal','cpu'].includes(backend))throw Error('Unable to identify the local compute backend.')
       return {backend}
     }

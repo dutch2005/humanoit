@@ -104,21 +104,6 @@ def backend_of(torch, device):
     return 'metal' if device == 'mps' else device
 
 
-def with_cpu_fallback(torch, device, run):
-    """Repeat a failed ROCm job on the CPU, including when it runs out of memory."""
-    try:
-        return run(device)
-    except RuntimeError as error:
-        if backend_of(torch, device) != 'rocm':
-            raise
-        print(f'ROCm failed, using the CPU: {error}', file=sys.stderr)
-    # Leave the except block first. Its traceback keeps GPU tensors alive.
-    gc.collect()
-    torch.cuda.empty_cache()
-    report('loading', 'The AMD GPU could not finish. Starting again on the CPU')
-    return run('cpu')
-
-
 def local_backbone(name):
     # The Hair20K checkpoint includes the fine-tuned DINOv2 parameters. Build
     # only its architecture here, bypassing SAFE-Hair's torch.hub downloader.
@@ -593,12 +578,15 @@ def main():
     cv2.setNumThreads(1)
     torch.manual_seed(0)
     np.random.seed(0)
+    if getattr(torch.version, 'hip', None) and not options.cpu:
+        # Companion repeats the job with --cpu if the GPU fails after this line.
+        print('SAFE-Hair is trying ROCm', file=sys.stderr, flush=True)
     device = device_for(torch, options.cpu)
     assets = home / 'assets'
     if options.probe:
         return probe(assets, device)
     pigment = os.environ.get('HUMANOIT_HAIR_PIGMENT') == '1'
-    export(work, *with_cpu_fallback(torch, device, lambda where: solve(source, assets, where, pigment)))
+    export(work, *solve(source, assets, device, pigment))
 
 
 if __name__ == '__main__':
