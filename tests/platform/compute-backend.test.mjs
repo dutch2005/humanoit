@@ -12,12 +12,12 @@ const reply=backend=>Buffer.from(JSON.stringify({backend}))
 // Answer like the real probes: each command reports the device it was asked to test.
 function runtime(options,{fails=[],...rest}={}){
   const calls=[],warnings=[]
-  const native=nativeRuntime({...linux,rocmTorch:()=>true,warn:text=>warnings.push(text),...options,probe:async({args,options:{env}})=>{
+  const native=nativeRuntime({...linux,rocmTorch:()=>true,warn:text=>warnings.push(text),...options,probe:async({args,options:{env}},timeout)=>{
     const at=args.indexOf('--backend')
     const device=at>0?args[at+1]:args.includes('--rocm-optimizer')?'rocm':args.includes('--metal-optimizer')?'metal':
       args.some(arg=>arg.endsWith('garment.py'))?rest.auto??'cpu':'cpu'
-    calls.push({device,env})
-    if(fails.includes(device))throw Object.assign(Error('exit 1'),{log:Buffer.from(rest.log??'')})
+    calls.push({device,env,timeout})
+    if(fails.includes(device))throw Object.assign(Error('exit 1'),{log:Buffer.from(rest.log??''),killed:rest.killed})
     return reply(device)
   }})
   return {calls,warnings,native,async backends(){
@@ -65,6 +65,17 @@ test('a missing or crashing HIP runtime falls back to a separately tested CPU wi
   const aborted=runtime({},{fails:['rocm']})
   assert.deepEqual(await aborted.backends(),['cpu','cpu'])
   assert.match(aborted.warnings[0],/HSA_OVERRIDE_GFX_VERSION/)
+})
+
+test('a hung ROCm probe leaves the CPU check enough time before the editor gives up',async()=>{
+  const client=await readFile(new URL('../../src/platform/web/companion.js',import.meta.url),'utf8')
+  const limit=Number(client.match(/includes\(key\)\?(\d+):/)[1])
+  for(const key of ['cloth','garment'])for(const env of [{},{HUMANOIT_BACKEND:'rocm'}]){
+    const {native,calls}=runtime({env},{fails:['rocm'],killed:true})
+    assert.equal((await native.nativeCapabilities(key))[key].backend,'cpu')
+    assert.deepEqual(calls.map(call=>call.device),['rocm','cpu'])
+    assert.ok(calls.reduce((sum,call)=>sum+call.timeout,0)<limit,key)
+  }
 })
 
 test('NVIDIA, Apple and CPU computers keep their devices and never start a ROCm probe',async()=>{

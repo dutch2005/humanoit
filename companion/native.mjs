@@ -85,12 +85,16 @@ export function nativeRuntime({platform=process.platform,arch=process.arch,env=p
 
   // Test ROCm in its own process. An unsupported GPU can abort inside the
   // driver, which must never take the CPU check down with it.
+  // The editor waits 45 seconds, so ROCm and the CPU check must fit in that.
+  const rocmFailed=new Set()
   async function tryRocm(backend,optimizer){
     const requested=requestedBackend(env)
-    if(platform==='darwin'||!graphEnabled('rocm',env)||
+    if(platform==='darwin'||rocmFailed.has(backend)||!graphEnabled('rocm',env)||
       requested!=='rocm'&&!(requested==='auto'&&rocmTorch(path.join(root,'venv'),windows)))return null
-    try{return await checkBake(backend,35000,['rocm'],optimizer)}
+    try{return await checkBake(backend,20000,['rocm'],optimizer)}
     catch(error){
+      // Keep a real failure until restart. A timeout can be a slow first start.
+      if(!error.killed)rocmFailed.add(backend)
       const detail=error.log?.toString().split('\n').find(line=>line.startsWith('ROCm unavailable'))
       warn(detail?.trim()||'ROCm failed its cloth self-test, using the CPU. Check the AMD driver. On Linux an unlisted consumer GPU may need HSA_OVERRIDE_GFX_VERSION.')
       return null
@@ -111,13 +115,14 @@ export function nativeRuntime({platform=process.platform,arch=process.arch,env=p
       const requested=requestedBackend(env)
       const rocm=await tryRocm('rocm')
       if(rocm)return rocm
+      const remaining=requested==='rocm'||rocmTorch(path.join(root,'venv'),windows)?23000:35000
       if(platform==='darwin'&&requested!=='cpu'){
         try{return await checkBake('metal',12000,['metal'])}
         catch{return checkBake('cpu',23000,['cpu'])}
       }
-      if(requested==='cpu'||requested==='rocm')return checkBake('cpu',35000,['cpu'])
+      if(requested==='cpu'||requested==='rocm')return checkBake('cpu',remaining,['cpu'])
       // The portable probe tries CUDA first and exercises the CPU if needed.
-      return checkBake('auto',35000,['cuda','cpu'])
+      return checkBake('auto',remaining,['cuda','cpu'])
     },'No working pattern solver was found on this machine.'),
     voice:cachedProbe(async()=>{
       // Test the actual encoder, decoder and face mapping with 200 ms of silence.

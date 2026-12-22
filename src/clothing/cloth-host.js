@@ -34,7 +34,7 @@ export function garmentKey(key,backend=garmentBackend()){
 
 export function garmentDevice(){
   const backend=garmentBackend()
-  return backend==='metal'?'Apple Metal':backend==='cuda'?'NVIDIA CUDA':backend==='rocm'?'AMD ROCm':backend==='cpu'?'CPU':'Automatic'
+  return backend==='metal'?'Apple Metal':backend==='cuda'?'NVIDIA CUDA':backend==='rocm'?'ROCm + CPU':backend==='cpu'?'CPU':'Automatic'
 }
 
 // The pullover optimizer and pattern solver have separate self-tests. A Mac
